@@ -1,0 +1,95 @@
+{
+  "scenario": "A",
+  "samples": 120,
+  "duration_sec": 120,
+  "pdh_available_samples": 120,
+  "pressure_score": {
+    "median": 0.11,
+    "p95": 9.41,
+    "max": 26.14
+  },
+  "available_mb": {
+    "min": 3671.47,
+    "median": 3718.72,
+    "max": 3741.26
+  },
+  "commit_pct": {
+    "median": 48.3,
+    "max": 49.68
+  },
+  "pages_input_sec": {
+    "median": 0.0,
+    "p95": 74.48,
+    "max": 1453.43
+  },
+  "pagefile_pct": {
+    "median": 7.19,
+    "max": 7.19
+  },
+  "ui_latency_ms": {
+    "median": 8.48,
+    "p95": 10.15,
+    "max": 14.75,
+    "sched_delay_p95": 10.15,
+    "msg_roundtrip_p95": 0.24
+  },
+  "stutter_events": 0,
+  "self_overhead": {
+    "rss_mb_median": 42.45,
+    "rss_mb_max": 42.64,
+    "cpu_pct_mean": 0.15,
+    "cpu_pct_max": 3.567
+  },
+  "top_processes_peak": [
+    {
+      "name": "Memory Compression",
+      "median_ws_mb": 263.61,
+      "peak_ws_mb": 273.76
+    },
+    {
+      "name": "MsMpEng",
+      "median_ws_mb": 239.99,
+      "peak_ws_mb": 248.21
+    },
+    {
+      "name": "explorer",
+      "median_ws_mb": 240.8,
+      "peak_ws_mb": 241.68
+    },
+    {
+      "name": "TextInputHost",
+      "median_ws_mb": 124.14,
+      "peak_ws_mb": 125.01
+    },
+    {
+      "name": "StartMenuExperienceHost",
+      "median_ws_mb": 117.57,
+      "peak_ws_mb": 117.62
+    },
+    {
+      "name": "msedgewebview2",
+      "median_ws_mb": 104.53,
+      "peak_ws_mb": 115.01
+    },
+    {
+      "name": "sqlservr",
+      "median_ws_mb": 83.34,
+      "peak_ws_mb": 108.54
+    },
+    {
+      "name": "SearchHost",
+      "median_ws_mb": 107.23,
+      "peak_ws_mb": 107.72
+    },
+    {
+      "name": "Notepad",
+      "median_ws_mb": 94.8,
+      "peak_ws_mb": 95.33
+    },
+    {
+      "name": "dwm",
+      "median_ws_mb": 92.23,
+      "peak_ws_mb": 92.77
+    }
+  ]
+}

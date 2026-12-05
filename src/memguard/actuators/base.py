@@ -80,6 +80,8 @@ class AppliedProcessState:
     original_power_state_mask: int | None = None
     memory_priority_applied: bool = False
     eco_qos_applied: bool = False
+    skip_memory_priority: bool = False
+    skip_eco_qos: bool = False
     suspended: bool = False
     last_trim_mono: float | None = None
     actions_taken: set[str] = field(default_factory=set)

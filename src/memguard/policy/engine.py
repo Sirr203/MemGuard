@@ -249,40 +249,49 @@ class RulePolicyEngine:
 
             # Step 1: Lower memory priority (ELEVATED+)
             if level >= PressureLevel.ELEVATED and (
-                state is None or not state.memory_priority_applied
+                state is None
+                or (not state.memory_priority_applied and not state.skip_memory_priority)
             ):
                 res = ledger.apply_memory_priority(
                     proc.pid, proc.name, pol_cfg.target_memory_priority
                 )
-                reason_tag = "mem_prio_only " if prio_only else ""
-                events.append(
-                    self._event_from_result(
-                        res,
-                        level,
-                        pressure_score,
-                        frame.timestamp_mono,
-                        proc,
-                        f"{reason_tag}idle={proc.idle_seconds:.0f}s ws={proc.working_set_mb:.0f}MB",
+                if not res.detail.startswith("already_"):
+                    reason_tag = "mem_prio_only " if prio_only else ""
+                    reason_str = (
+                        f"{reason_tag}idle={proc.idle_seconds:.0f}s "
+                        f"ws={proc.working_set_mb:.0f}MB"
                     )
-                )
+                    events.append(
+                        self._event_from_result(
+                            res,
+                            level,
+                            pressure_score,
+                            frame.timestamp_mono,
+                            proc,
+                            reason_str,
+                        )
+                    )
 
             if prio_only:
                 continue
 
             # Step 2: Enable EcoQoS (HIGH+)
             state = ledger.get_state(proc.pid)
-            if level >= PressureLevel.HIGH and (state is None or not state.eco_qos_applied):
+            if level >= PressureLevel.HIGH and (
+                state is None or (not state.eco_qos_applied and not state.skip_eco_qos)
+            ):
                 res = ledger.apply_eco_qos(proc.pid, proc.name)
-                events.append(
-                    self._event_from_result(
-                        res,
-                        level,
-                        pressure_score,
-                        frame.timestamp_mono,
-                        proc,
-                        f"idle={proc.idle_seconds:.0f}s ws={proc.working_set_mb:.0f}MB",
+                if not res.detail.startswith("already_"):
+                    events.append(
+                        self._event_from_result(
+                            res,
+                            level,
+                            pressure_score,
+                            frame.timestamp_mono,
+                            proc,
+                            f"idle={proc.idle_seconds:.0f}s ws={proc.working_set_mb:.0f}MB",
+                        )
                     )
-                )
 
             # Step 3: Working set trim for long-idle high-memory background processes (CRITICAL)
             if (

@@ -262,7 +262,7 @@ def restore_all(
         if not recent_logs:
             recent_logs = sorted(Path("benchmarks").rglob("*_active_*_decisions.jsonl"))
 
-        touched_pids: dict[int, str] = {}
+        touched_pids: dict[int, tuple[str, set[str]]] = {}
         if recent_logs:
             latest = recent_logs[-1]
             for line in latest.read_text(encoding="utf-8").splitlines():
@@ -270,20 +270,33 @@ def restore_all(
                     continue
                 rec = json.loads(line)
                 pid_val = int(rec.get("pid", 0))
-                if pid_val > 4 and rec.get("action") in ("memory_priority", "eco_qos"):
-                    touched_pids[pid_val] = str(rec.get("name", ""))
+                act = str(rec.get("action", ""))
+                detail = str(rec.get("detail", ""))
+                if pid_val > 4 and act in ("memory_priority", "eco_qos"):
+                    if detail.startswith("already_"):
+                        continue
+                    pname, acts = touched_pids.get(pid_val, (str(rec.get("name", "")), set()))
+                    acts.add(act)
+                    touched_pids[pid_val] = (pname, acts)
 
         live_pids = {p.pid for p in ActivityTracker().sample().processes if p.accessible}
         still_throttled: list[str] = []
-        for pid_val, pname in touched_pids.items():
+        for pid_val, (pname, acts) in touched_pids.items():
             if pid_val not in live_pids:
                 continue
-            prio = get_memory_priority(pid_val)
-            qos = get_power_throttling(pid_val)
-            if prio is not None and prio < 5:
-                still_throttled.append(f"pid={pid_val}({pname}) mem_prio={prio}")
-            elif qos == (1, 1) and pname.lower() not in {"browser.exe", "chrome.exe", "msedge.exe"}:
-                still_throttled.append(f"pid={pid_val}({pname}) eco_qos={qos}")
+            if "memory_priority" in acts:
+                prio = get_memory_priority(pid_val)
+                if prio is not None and prio < 5:
+                    still_throttled.append(f"pid={pid_val}({pname}) mem_prio={prio}")
+            if "eco_qos" in acts and pname.lower() not in {
+                "browser.exe",
+                "chrome.exe",
+                "msedge.exe",
+                "steamwebhelper.exe",
+            }:
+                qos = get_power_throttling(pid_val)
+                if qos == (1, 1):
+                    still_throttled.append(f"pid={pid_val}({pname}) eco_qos={qos}")
 
         if still_throttled:
             console.print(f"[yellow]Residual throttled PIDs ({len(still_throttled)}):[/yellow]")

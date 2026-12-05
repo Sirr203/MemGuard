@@ -68,7 +68,7 @@ class ActionLedger:
 
     def apply_memory_priority(self, pid: int, name: str, target_priority: int) -> ActionResult:
         state = self._states.get(pid)
-        if state is not None and state.memory_priority_applied:
+        if state is not None and (state.memory_priority_applied or state.skip_memory_priority):
             return ActionResult(True, self.dry_run, pid, name, "memory_priority", "already_applied")
 
         if self.dry_run:
@@ -79,6 +79,17 @@ class ActionLedger:
             )
 
         orig = self._backend.get_memory_priority(pid)
+        if orig is not None and orig <= target_priority:
+            entry = self._ensure_state(pid, name)
+            entry.skip_memory_priority = True
+            return ActionResult(
+                True,
+                False,
+                pid,
+                name,
+                "memory_priority",
+                f"already_at_or_below({orig})",
+            )
         ok, err = self._backend.set_memory_priority(pid, target_priority)
         if not ok:
             return ActionResult(False, False, pid, name, "memory_priority", "failed", error=err)
@@ -99,7 +110,7 @@ class ActionLedger:
 
     def apply_eco_qos(self, pid: int, name: str) -> ActionResult:
         state = self._states.get(pid)
-        if state is not None and state.eco_qos_applied:
+        if state is not None and (state.eco_qos_applied or state.skip_eco_qos):
             return ActionResult(True, self.dry_run, pid, name, "eco_qos", "already_applied")
 
         if self.dry_run:
@@ -108,6 +119,17 @@ class ActionLedger:
             return ActionResult(True, True, pid, name, "eco_qos", "would_enable_eco_qos")
 
         orig_masks = self._backend.get_power_throttling(pid)
+        if orig_masks is not None and (orig_masks[0] & 0x1) and (orig_masks[1] & 0x1):
+            entry = self._ensure_state(pid, name)
+            entry.skip_eco_qos = True
+            return ActionResult(
+                True,
+                False,
+                pid,
+                name,
+                "eco_qos",
+                "already_native_eco_qos",
+            )
         ok, err = (
             set_eco_qos(pid, True)
             if isinstance(self._backend, Win32ActuatorBackend)
@@ -214,7 +236,7 @@ class ActionLedger:
                     pid,
                     entry.name,
                     "restore_eco_qos",
-                    "restored" if ok else "failed",
+                    f"restored->({ctrl},{st})" if ok else "failed",
                     err,
                 )
             )

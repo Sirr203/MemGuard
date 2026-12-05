@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wintypes
+import os
 import sys
 import time
 from collections import defaultdict, deque
@@ -200,9 +201,11 @@ class ActivityTracker:
         *,
         terminal_hosts: list[str] | tuple[str, ...] = (),
         io_busy_bytes_per_sec: float = 524288.0,
+        self_pid: int | None = None,
     ) -> None:
         self._terminal_hosts = frozenset(h.lower() for h in terminal_hosts)
         self._io_busy_threshold = io_busy_bytes_per_sec
+        self._self_pid = os.getpid() if self_pid is None else self_pid
         self._prev_io: dict[int, tuple[float, int]] = {}
         self._last_active_mono: dict[int, float] = {}
         self._exe_cache: dict[tuple[int, str], str] = {}
@@ -258,6 +261,15 @@ class ActivityTracker:
             {p for p in audio_pids if p in name_map}, parent_map, name_map
         )
         terminal_tree = find_active_terminal_trees(name_map, children_map, self._terminal_hosts)
+        if self._self_pid in name_map:
+            self_ancestors = expand_ancestors({self._self_pid}, parent_map, name_map)
+            terminal_tree |= {
+                pid
+                for pid in self_ancestors
+                if pid == self._self_pid
+                or name_map.get(pid, "").lower() in self._terminal_hosts
+                or name_map.get(pid, "").lower() in {"python.exe", "memguard.exe"}
+            }
 
         live_pids = {raw.pid for raw in raw_procs}
         for stale in list(self._prev_io):

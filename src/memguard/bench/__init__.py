@@ -1,7 +1,16 @@
 """Benchmark harness, scenario metadata, and chart generation."""
 
 from memguard.bench.charts import generate_benchmark_charts
-from memguard.bench.compare import ComparisonRow, compare_summaries, load_summary
+from memguard.bench.compare import (
+    ComparisonRow,
+    MultiRunComparisonRow,
+    MultiRunStats,
+    compare_multi_runs,
+    compare_summaries,
+    compute_stats,
+    load_summary,
+    ranges_overlap,
+)
 from memguard.bench.harness import (
     CSV_COLUMNS,
     BenchmarkHarness,
@@ -20,13 +29,18 @@ __all__ = [
     "BenchmarkHarness",
     "BenchmarkRunResult",
     "ComparisonRow",
+    "MultiRunComparisonRow",
+    "MultiRunStats",
     "SampleRecord",
     "ScenarioSpec",
+    "compare_multi_runs",
     "compare_summaries",
+    "compute_stats",
     "generate_benchmark_charts",
     "get_scenario",
     "load_summary",
     "percentile",
+    "ranges_overlap",
     "summarize_csv",
     "summarize_samples",
 ]

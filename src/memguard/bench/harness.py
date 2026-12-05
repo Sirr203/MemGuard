@@ -357,6 +357,7 @@ class BenchmarkHarness:
             tracker = ActivityTracker(
                 terminal_hosts=self._config.safety.terminal_hosts,
                 io_busy_bytes_per_sec=self._config.activity.io_busy_bytes_per_sec,
+                self_pid=os.getpid(),
             )
             ledger = ActionLedger(
                 dry_run=(controller_mode == "dry-run"),

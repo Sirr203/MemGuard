@@ -17,7 +17,11 @@ from rich.table import Table
 from memguard import __version__
 from memguard.actuators.ledger import ActionLedger
 from memguard.bench.charts import generate_benchmark_charts
-from memguard.bench.compare import compare_summaries, load_summary
+from memguard.bench.compare import (
+    compare_multi_runs,
+    compare_summaries,
+    load_summary,
+)
 from memguard.bench.harness import BenchmarkHarness, summarize_csv
 from memguard.bench.scenarios import get_scenario
 from memguard.config.loader import load_config
@@ -336,6 +340,98 @@ def compare(
             f"{row.after} {row.unit}",
             f"{row.delta:+} {row.unit}",
             pct_str,
+        )
+    console.print(table)
+
+
+@app.command("bench-multi")
+def bench_multi(
+    scenario: Annotated[
+        str, typer.Option("--scenario", "-s", help="Scenario code: A, B, or C.")
+    ] = "B",
+    runs: Annotated[int, typer.Option("--runs", "-r", help="Repeated runs count.")] = 3,
+    duration: Annotated[
+        int | None, typer.Option("--duration", "-d", help="Duration per run in seconds.")
+    ] = None,
+    cooldown: Annotated[
+        int, typer.Option("--cooldown", help="Seconds to wait between repeated runs.")
+    ] = 10,
+    output_dir: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Output directory for repeated runs.")
+    ] = None,
+    config_path: Annotated[
+        Path | None, typer.Option("--config", "-c", help="Path to TOML config file.")
+    ] = None,
+    mode: Annotated[
+        Literal["off", "dry-run", "active"],
+        typer.Option("--mode", "-m", help="Controller mode: off, dry-run, active."),
+    ] = "off",
+) -> None:
+    """Run a scenario multiple times under identical conditions for mean & spread analysis."""
+    cfg = load_config(config_path)
+    spec = get_scenario(scenario)
+    run_duration = duration if duration is not None else spec.default_duration_sec
+    target_dir = output_dir if output_dir is not None else Path(cfg.bench.output_dir)
+    harness = BenchmarkHarness(cfg)
+
+    for idx in range(1, runs + 1):
+        console.print(
+            f"[bold cyan]Run {idx}/{runs}[/bold cyan] — Scenario {spec.code} "
+            f"(mode={mode}, duration={run_duration}s)"
+        )
+        res = harness.run(
+            scenario=spec.code,
+            duration_sec=run_duration,
+            output_dir=target_dir,
+            controller_mode=mode,
+        )
+        generate_benchmark_charts(
+            res.csv_path,
+            output_dir=target_dir,
+            stutter_threshold_ms=cfg.monitor.stutter_threshold_ms,
+        )
+        console.print(f"  Saved {res.summary_path.name}")
+        if idx < runs and cooldown > 0:
+            console.print(f"  Cooling down {cooldown}s before next run...")
+            time.sleep(cooldown)
+
+
+@app.command("compare-multi")
+def compare_multi(
+    before_dir: Annotated[Path, typer.Option("--before-dir", help="Baseline summaries dir.")],
+    after_dir: Annotated[Path, typer.Option("--after-dir", help="Active summaries dir.")],
+    pattern: Annotated[
+        str, typer.Option("--pattern", help="Glob pattern for summary JSON files.")
+    ] = "*_summary.json",
+) -> None:
+    """Compare repeated benchmark runs using mean, min..max spread, and overlap checks."""
+    before_files = sorted(before_dir.glob(pattern))
+    after_files = sorted(after_dir.glob(pattern))
+    if not before_files or not after_files:
+        console.print("[red]Missing summary JSON files in one or both directories.[/red]")
+        raise typer.Exit(code=1)
+
+    rows = compare_multi_runs(
+        [load_summary(p) for p in before_files],
+        [load_summary(p) for p in after_files],
+    )
+    table = Table(
+        title=f"Multi-Run Comparison (before n={len(before_files)} vs after n={len(after_files)})"
+    )
+    table.add_column("Metric", style="cyan")
+    table.add_column("Before mean [min..max]", justify="right")
+    table.add_column("After mean [min..max]", justify="right")
+    table.add_column("Mean Delta", justify="right")
+    table.add_column("Verdict", style="yellow")
+
+    for r in rows:
+        pct = f" ({r.pct_change:+.1f}%)" if r.pct_change is not None else ""
+        table.add_row(
+            r.metric,
+            f"{r.before.mean} [{r.before.minimum}..{r.before.maximum}] {r.unit}",
+            f"{r.after.mean} [{r.after.minimum}..{r.after.maximum}] {r.unit}",
+            f"{r.mean_delta:+}{pct}",
+            r.verdict,
         )
     console.print(table)
 

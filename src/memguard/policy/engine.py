@@ -217,22 +217,35 @@ class RulePolicyEngine:
         pol_cfg = self._config.policy
         exp_cfg = self._config.experimental
         blacklist_lower = {n.lower() for n in self._config.safety.blacklist}
+        mem_prio_only_lower = {n.lower() for n in self._config.safety.memory_priority_only}
+        per_app_idle_lower = {
+            k.lower(): float(v) for k, v in act_cfg.per_app_idle_grace_sec.items()
+        }
         suspend_wl = {n.lower() for n in exp_cfg.suspend_whitelist}
 
-        candidates = [
-            p
-            for p in frame.processes
-            if verdicts[p.pid].eligible
-            and (
-                p.idle_seconds >= act_cfg.process_idle_grace_sec
-                or p.name.lower() in blacklist_lower
+        candidates: list[ProcessActivity] = []
+        for proc in frame.processes:
+            if not verdicts[proc.pid].eligible:
+                continue
+            name_lower = proc.name.lower()
+            is_blacklisted = name_lower in blacklist_lower
+            if not is_blacklisted and proc.working_set_mb < act_cfg.min_throttle_working_set_mb:
+                continue
+            idle_req = (
+                0.0
+                if is_blacklisted
+                else per_app_idle_lower.get(name_lower, act_cfg.process_idle_grace_sec)
             )
-        ]
+            if proc.idle_seconds >= idle_req:
+                candidates.append(proc)
+
         candidates.sort(key=lambda p: p.working_set_mb, reverse=True)
 
         trims_this_tick = 0
         for proc in candidates:
             state = ledger.get_state(proc.pid)
+            name_lower = proc.name.lower()
+            prio_only = name_lower in mem_prio_only_lower
 
             # Step 1: Lower memory priority (ELEVATED+)
             if level >= PressureLevel.ELEVATED and (
@@ -241,6 +254,7 @@ class RulePolicyEngine:
                 res = ledger.apply_memory_priority(
                     proc.pid, proc.name, pol_cfg.target_memory_priority
                 )
+                reason_tag = "mem_prio_only " if prio_only else ""
                 events.append(
                     self._event_from_result(
                         res,
@@ -248,9 +262,12 @@ class RulePolicyEngine:
                         pressure_score,
                         frame.timestamp_mono,
                         proc,
-                        f"idle={proc.idle_seconds:.0f}s ws={proc.working_set_mb:.0f}MB",
+                        f"{reason_tag}idle={proc.idle_seconds:.0f}s ws={proc.working_set_mb:.0f}MB",
                     )
                 )
+
+            if prio_only:
+                continue
 
             # Step 2: Enable EcoQoS (HIGH+)
             state = ledger.get_state(proc.pid)

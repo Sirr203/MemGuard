@@ -80,6 +80,7 @@ def run_manager(
     tracker = ActivityTracker(
         terminal_hosts=config.safety.terminal_hosts,
         io_busy_bytes_per_sec=config.activity.io_busy_bytes_per_sec,
+        self_pid=self_pid,
     )
     ledger = ActionLedger(dry_run=dry_run, state_file=state_file)
     engine = RulePolicyEngine(config, self_pid=self_pid)

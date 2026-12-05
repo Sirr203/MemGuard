@@ -71,7 +71,11 @@ class ActivityConfig(BaseModel):
     """Thresholds for process idleness and I/O busy detection."""
 
     io_busy_bytes_per_sec: float = Field(default=524288.0, ge=0.0)
+    min_throttle_working_set_mb: float = Field(default=40.0, ge=0.0)
     process_idle_grace_sec: float = Field(default=30.0, ge=0.0)
+    per_app_idle_grace_sec: dict[str, float] = Field(
+        default_factory=lambda: {"Code.exe": 150.0}
+    )
     trim_idle_sec: float = Field(default=180.0, ge=0.0)
     trim_min_working_set_mb: float = Field(default=80.0, ge=1.0)
     trim_cooldown_sec: float = Field(default=180.0, ge=10.0)
@@ -123,6 +127,7 @@ class SafetyConfig(BaseModel):
             "SecurityHealthService.exe",
             "audiodg.exe",
             "SearchIndexer.exe",
+            "SearchHost.exe",
             "ShellHost.exe",
             "StartMenuExperienceHost.exe",
             "TextInputHost.exe",
@@ -130,7 +135,15 @@ class SafetyConfig(BaseModel):
             "RuntimeBroker.exe",
             "ctfmon.exe",
             "fontdrvhost.exe",
+            "WindowsTerminal.exe",
+            "OpenConsole.exe",
+            "conhost.exe",
+            "agy.exe",
+            "steam.exe",
         ]
+    )
+    memory_priority_only: list[str] = Field(
+        default_factory=lambda: ["Zalo.exe", "ZaloCall.exe"]
     )
     terminal_hosts: list[str] = Field(
         default_factory=lambda: [

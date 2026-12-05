@@ -203,3 +203,48 @@ def test_restore_from_state_file_recovers_after_crash(tmp_path: Path) -> None:
     assert backend2.priorities[800] == 5
     assert backend2.power_masks[800] == (0, 0)
     assert not state_file.exists()
+
+
+def test_min_ws_zalo_mem_prio_only_and_code_idle_150s() -> None:
+    cfg = MemGuardConfig(
+        policy=PolicyConfig(enter_dwell_sec=0.0, exit_dwell_sec=0.0),
+        activity=ActivityConfig(
+            min_throttle_working_set_mb=40.0,
+            process_idle_grace_sec=30.0,
+            per_app_idle_grace_sec={"Code.exe": 150.0},
+            trim_idle_sec=180.0,
+        ),
+    )
+    backend = FakeActuatorBackend()
+    ledger = ActionLedger(dry_run=False, backend=backend)
+    engine = RulePolicyEngine(cfg, self_pid=9999)
+
+    tiny = _bg_proc(pid=101, name="WidgetService.exe", ws=22.0, idle=500.0)
+    zalo = _bg_proc(pid=102, name="Zalo.exe", ws=180.0, idle=300.0)
+    code_early = _bg_proc(pid=103, name="Code.exe", ws=260.0, idle=100.0)
+    browser = _bg_proc(pid=104, name="browser.exe", ws=300.0, idle=45.0)
+
+    ev1 = engine.step(
+        pressure_score=90.0,
+        frame=_frame(1.0, [tiny, zalo, code_early, browser]),
+        ledger=ledger,
+    )
+    acted_by_pid: dict[int, set[str]] = {}
+    for ev in ev1:
+        acted_by_pid.setdefault(ev.pid, set()).add(ev.action)
+
+    # Tiny <40MB skipped; Code.exe <150s skipped; Zalo gets memory_priority ONLY; browser gets both
+    assert 101 not in acted_by_pid
+    assert 103 not in acted_by_pid
+    assert acted_by_pid[102] == {"memory_priority"}
+    assert acted_by_pid[104] == {"memory_priority", "eco_qos"}
+
+    # Once Code.exe reaches 150s idle, it becomes eligible
+    code_late = _bg_proc(pid=103, name="Code.exe", ws=260.0, idle=150.0)
+    ev2 = engine.step(
+        pressure_score=90.0,
+        frame=_frame(2.0, [tiny, zalo, code_late, browser]),
+        ledger=ledger,
+    )
+    code_actions = {e.action for e in ev2 if e.pid == 103}
+    assert code_actions == {"memory_priority", "eco_qos"}

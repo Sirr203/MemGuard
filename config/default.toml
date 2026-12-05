@@ -38,6 +38,8 @@ ewma_alpha = 0.40
 [activity]
 # Disk/network I/O rate above this threshold marks a process as busy (bytes/sec)
 io_busy_bytes_per_sec = 524288.0
+# Ignore tiny processes below this working set threshold for Step 1/2 throttling
+min_throttle_working_set_mb = 40.0
 # Seconds a background process must remain idle before Step 1/2 throttling
 process_idle_grace_sec = 30.0
 # Seconds a high-memory process must stay idle before Step 3 working-set trim
@@ -47,6 +49,10 @@ trim_cooldown_sec = 180.0
 max_trims_per_tick = 2
 # Step 5 experimental suspend idle threshold (only used if explicitly enabled)
 suspend_idle_sec = 600.0
+
+[activity.per_app_idle_grace_sec]
+# Give IDEs longer grace before throttling so background builds/LSP stay responsive
+"Code.exe" = 150.0
 
 [policy]
 # Hysteresis thresholds on 0-100 EWMA pressure score
@@ -84,6 +90,7 @@ whitelist = [
     "SecurityHealthService.exe",
     "audiodg.exe",
     "SearchIndexer.exe",
+    "SearchHost.exe",
     "ShellHost.exe",
     "StartMenuExperienceHost.exe",
     "TextInputHost.exe",
@@ -91,6 +98,16 @@ whitelist = [
     "RuntimeBroker.exe",
     "ctfmon.exe",
     "fontdrvhost.exe",
+    "WindowsTerminal.exe",
+    "OpenConsole.exe",
+    "conhost.exe",
+    "agy.exe",
+    "steam.exe",
+]
+# Allow lowering memory priority (Step 1) only; skip EcoQoS / trim / suspend so realtime alerts stay crisp
+memory_priority_only = [
+    "Zalo.exe",
+    "ZaloCall.exe",
 ]
 # Protected if they have active child commands running
 terminal_hosts = [

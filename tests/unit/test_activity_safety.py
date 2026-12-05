@@ -69,10 +69,50 @@ def test_safety_blocks_all_protected_categories() -> None:
         _make_proc(term=True), self_pid=9999, safety_cfg=safety_cfg, activity_cfg=act_cfg
     ).reason == "active_terminal_command"
 
+    assert evaluate_safety(
+        _make_proc(name="agy.exe"), self_pid=9999, safety_cfg=safety_cfg, activity_cfg=act_cfg
+    ).reason == "whitelisted"
+    assert evaluate_safety(
+        _make_proc(name="steam.exe"), self_pid=9999, safety_cfg=safety_cfg, activity_cfg=act_cfg
+    ).reason == "whitelisted"
+    assert evaluate_safety(
+        _make_proc(name="WindowsTerminal.exe"),
+        self_pid=9999,
+        safety_cfg=safety_cfg,
+        activity_cfg=act_cfg,
+    ).reason == "whitelisted"
+    assert evaluate_safety(
+        _make_proc(name="OpenConsole.exe"),
+        self_pid=9999,
+        safety_cfg=safety_cfg,
+        activity_cfg=act_cfg,
+    ).reason == "whitelisted"
+
     eligible = evaluate_safety(
         _make_proc(), self_pid=9999, safety_cfg=safety_cfg, activity_cfg=act_cfg
     )
     assert eligible.eligible is True
+
+
+def test_self_ancestor_shell_is_protected_without_protecting_editor() -> None:
+    tracker = ActivityTracker(
+        terminal_hosts=["powershell.exe", "WindowsTerminal.exe"],
+        io_busy_bytes_per_sec=100_000.0,
+        self_pid=502,
+    )
+    raw = [
+        _RawProcEntry(100, 1, "explorer.exe", "", 100.0, 90.0, 0, True),
+        _RawProcEntry(500, 100, "Code.exe", "", 300.0, 280.0, 0, True),
+        _RawProcEntry(501, 500, "powershell.exe", "", 60.0, 50.0, 0, True),
+        _RawProcEntry(502, 501, "memguard.exe", "", 40.0, 35.0, 0, True),
+    ]
+    frame = tracker.build_frame(
+        now_mono=10.0, fg_pid=100, user_idle_sec=0.0, audio_pids=set(), raw_procs=raw
+    )
+    by_pid = {p.pid: p for p in frame.processes}
+    assert by_pid[501].is_terminal_active is True
+    assert by_pid[502].is_terminal_active is True
+    assert by_pid[500].is_terminal_active is False
 
 
 def test_activity_tracker_protects_terminal_with_child_command_and_ignores_conhost() -> None:

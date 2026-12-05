@@ -1,0 +1,34 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Runtime logs and temporary test artifacts
+logs/
+*.jsonl
+*.log
+tmp/
+
+# Keep benchmark baseline/result CSVs and PNGs tracked, ignore scratch files
+benchmarks/**/scratch/
+benchmarks/**/tmp_*
+
+# IDE & OS
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

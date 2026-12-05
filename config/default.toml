@@ -1,0 +1,68 @@
+# MemGuard default configuration
+# All thresholds and weights are documented and tunable.
+
+[monitor]
+sample_interval_sec = 1.0
+top_processes_count = 10
+stutter_threshold_ms = 200.0
+timer_probe_interval_ms = 200.0
+
+[pressure.weights]
+available_ram = 0.30
+commit_charge = 0.25
+pages_input = 0.30
+pagefile_swap = 0.15
+
+[pressure.thresholds]
+# Available physical RAM (MB): pressure rises from 0 at high -> 1 at low
+available_mb_high = 2500.0
+available_mb_low = 500.0
+
+# Virtual commit ratio (CommittedBytes / CommitLimit): 0 at low -> 1 at high
+commit_ratio_low = 0.65
+commit_ratio_high = 0.95
+
+# Hard page faults read from disk/pagefile (Pages Input/sec)
+pages_input_low = 20.0
+pages_input_high = 500.0
+
+# Combined pagefile % usage and swap write burst (Pages Output/sec)
+pagefile_pct_low = 25.0
+pagefile_pct_high = 80.0
+pages_output_low = 20.0
+pages_output_high = 300.0
+
+# Exponential moving average alpha in (0, 1]; 0.4 ~ 3s smoothing at 1 Hz
+ewma_alpha = 0.40
+
+[safety]
+# Never touch these processes (case-insensitive executable names without path)
+whitelist = [
+    "System",
+    "Idle",
+    "Registry",
+    "Memory Compression",
+    "smss.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "services.exe",
+    "lsass.exe",
+    "svchost.exe",
+    "dwm.exe",
+    "explorer.exe",
+    "MsMpEng.exe",
+    "NisSrv.exe",
+    "SecurityHealthService.exe",
+    "audiodg.exe",
+    "SearchIndexer.exe",
+]
+blacklist = []
+
+[bench]
+output_dir = "benchmarks/baseline"
+default_duration_sec = 120
+scenario_c_duration_sec = 600
+flush_every_samples = 5
+
+[logging]
+log_dir = "logs"

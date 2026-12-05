@@ -7,7 +7,7 @@ import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import psutil
 import typer
@@ -15,7 +15,9 @@ from rich.console import Console
 from rich.table import Table
 
 from memguard import __version__
+from memguard.actuators.ledger import ActionLedger
 from memguard.bench.charts import generate_benchmark_charts
+from memguard.bench.compare import compare_summaries, load_summary
 from memguard.bench.harness import BenchmarkHarness, summarize_csv
 from memguard.bench.scenarios import get_scenario
 from memguard.config.loader import load_config
@@ -23,6 +25,7 @@ from memguard.monitor.memory import read_system_memory, read_top_processes
 from memguard.monitor.pdh import PdhSampler
 from memguard.monitor.pressure import PressureScorer
 from memguard.monitor.responsiveness import ResponsivenessMonitor
+from memguard.runner import RunTickSummary, run_manager
 
 app = typer.Typer(
     name="memguard",
@@ -128,6 +131,114 @@ def monitor(
 
 
 @app.command()
+def run(
+    active: Annotated[
+        bool,
+        typer.Option(
+            "--active/--dry-run",
+            help="Opt in to active Win32 throttling; default is safe --dry-run.",
+        ),
+    ] = False,
+    duration: Annotated[
+        int, typer.Option("--duration", "-d", help="Duration in seconds (0 = run until Ctrl+C).")
+    ] = 0,
+    interval: Annotated[
+        float | None, typer.Option("--interval", "-i", help="Control loop interval in seconds.")
+    ] = None,
+    config_path: Annotated[
+        Path | None, typer.Option("--config", "-c", help="Path to TOML config file.")
+    ] = None,
+    log_dir: Annotated[
+        Path | None, typer.Option("--log-dir", help="Directory for JSONL decision logs.")
+    ] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit JSON status lines.")
+    ] = False,
+) -> None:
+    """Run the adaptive memory-pressure manager (defaults to --dry-run)."""
+    cfg = load_config(config_path)
+    dry_run = not active
+
+    if not json_output:
+        badge = "[yellow]DRY-RUN (safe)[/yellow]" if dry_run else "[bold red]ACTIVE[/bold red]"
+        console.print(
+            f"[bold cyan]MemGuard Manager[/bold cyan] mode={badge} (Ctrl+C to restore & exit)"
+        )
+
+    def _on_tick(tick: RunTickSummary) -> None:
+        if json_output:
+            typer.echo(
+                json.dumps(
+                    {
+                        "step": tick.step,
+                        "ts": tick.timestamp_iso,
+                        "level": tick.level,
+                        "pressure": tick.pressure.ewma_score,
+                        "avail_mb": tick.avail_mb,
+                        "commit_pct": tick.commit_pct,
+                        "pages_input_sec": tick.pages_input_sec,
+                        "throttled_pids": tick.active_throttled_pids,
+                        "events": [e.to_dict() for e in tick.events],
+                    }
+                )
+            )
+            return
+
+        if tick.step == 1 or tick.step % 10 == 0 or tick.events:
+            console.print(
+                f"[{tick.step:>4}] {tick.level:<8} P={tick.pressure.ewma_score:5.1f} | "
+                f"Avail={tick.avail_mb:6.0f}MB Commit={tick.commit_pct:5.1f}% | "
+                f"Throttled={tick.active_throttled_pids} | "
+                f"Self={tick.self_rss_mb:.1f}MB/{tick.self_cpu_pct:.2f}%"
+            )
+            for ev in tick.events:
+                prefix = "DRY-RUN" if ev.dry_run else "ACTIVE"
+                console.print(
+                    f"   -> [{prefix}] {ev.action} pid={ev.pid} ({ev.name}): "
+                    f"{ev.detail} [{ev.reason}]"
+                )
+
+    summary = run_manager(
+        cfg,
+        dry_run=dry_run,
+        duration_sec=duration,
+        interval_sec=interval,
+        log_dir=log_dir,
+        on_tick=_on_tick,
+    )
+    if not json_output:
+        console.print(
+            f"[green]Manager stopped.[/green] Samples={summary.samples}, "
+            f"Events={summary.actions_logged}, RestoredOnExit={summary.restored_on_exit}, "
+            f"MaxRSS={summary.rss_mb_max:.1f}MB, MeanCPU={summary.cpu_pct_mean:.3f}%"
+        )
+        console.print(f"[green]Decision log:[/green] {summary.log_path}")
+
+
+@app.command("restore-all")
+def restore_all(
+    config_path: Annotated[
+        Path | None, typer.Option("--config", "-c", help="Path to TOML config file.")
+    ] = None,
+    log_dir: Annotated[
+        Path | None, typer.Option("--log-dir", help="Directory containing active_state.json.")
+    ] = None,
+) -> None:
+    """Undo all active throttles or suspends recorded in active_state.json."""
+    cfg = load_config(config_path)
+    target_dir = log_dir if log_dir is not None else Path(cfg.logging.log_dir)
+    state_file = target_dir / "active_state.json"
+    results = ActionLedger.restore_from_state_file(state_file)
+    if not results:
+        console.print("[green]No pending active throttles found to restore.[/green]")
+        return
+
+    for res in results:
+        status = "[green]OK[/green]" if res.ok else f"[red]ERR ({res.error})[/red]"
+        console.print(f"  {status} pid={res.pid} ({res.name}) {res.action}: {res.detail}")
+
+
+@app.command()
 def bench(
     scenario: Annotated[
         str, typer.Option("--scenario", "-s", help="Scenario code: A, B, or C.")
@@ -141,6 +252,12 @@ def bench(
     config_path: Annotated[
         Path | None, typer.Option("--config", "-c", help="Path to TOML config file.")
     ] = None,
+    mode: Annotated[
+        Literal["off", "dry-run", "active"],
+        typer.Option(
+            "--mode", "-m", help="Controller mode during benchmark: off, dry-run, active."
+        ),
+    ] = "off",
     no_charts: Annotated[
         bool, typer.Option("--no-charts", help="Skip PNG chart generation.")
     ] = False,
@@ -153,7 +270,7 @@ def bench(
 
     console.print(
         f"[bold cyan]Starting Scenario {spec.code} ({spec.name})[/bold cyan]: "
-        f"{spec.description} Duration={run_duration}s"
+        f"{spec.description} Duration={run_duration}s, Controller={mode}"
     )
     harness = BenchmarkHarness(cfg)
 
@@ -173,6 +290,7 @@ def bench(
         scenario=spec.code,
         duration_sec=run_duration,
         output_dir=target_dir,
+        controller_mode=mode,
         on_sample=_progress,
     )
 
@@ -187,8 +305,39 @@ def bench(
     _print_summary_table(result.summary)
     console.print(f"[green]CSV saved:[/green] {result.csv_path}")
     console.print(f"[green]Summary saved:[/green] {result.summary_path}")
+    if result.decision_log_path is not None:
+        console.print(f"[green]Decision log saved:[/green] {result.decision_log_path}")
     for cp in chart_paths:
         console.print(f"[green]Chart saved:[/green] {cp}")
+
+
+@app.command()
+def compare(
+    before: Annotated[Path, typer.Option("--before", help="Baseline summary JSON file.")],
+    after: Annotated[Path, typer.Option("--after", help="After-optimization summary JSON file.")],
+) -> None:
+    """Compare before/after benchmark summary JSON files."""
+    before_data = load_summary(before)
+    after_data = load_summary(after)
+    rows = compare_summaries(before_data, after_data)
+
+    table = Table(title="MemGuard Before vs After Comparison")
+    table.add_column("Metric", style="cyan")
+    table.add_column("Before", justify="right")
+    table.add_column("After", justify="right")
+    table.add_column("Delta", justify="right")
+    table.add_column("% Change", justify="right")
+
+    for row in rows:
+        pct_str = f"{row.pct_change:+.1f}%" if row.pct_change is not None else "n/a"
+        table.add_row(
+            row.metric,
+            f"{row.before} {row.unit}",
+            f"{row.after} {row.unit}",
+            f"{row.delta:+} {row.unit}",
+            pct_str,
+        )
+    console.print(table)
 
 
 @app.command()
@@ -215,29 +364,6 @@ def report(
     for cp in charts:
         console.print(f"[green]Chart generated:[/green] {cp}")
     console.print("[dim]Note: One-page HTML portfolio report will be added in Phase 5.[/dim]")
-
-
-@app.command()
-def run(
-    active: Annotated[
-        bool, typer.Option("--active/--dry-run", help="Enable active throttling (Phase 2).")
-    ] = False,
-) -> None:
-    """Run the adaptive memory-pressure manager (implemented in Phase 2)."""
-    mode = "active" if active else "dry-run"
-    console.print(
-        f"[yellow]memguard run (--{mode}) is scheduled for Phase 2.[/yellow] "
-        "Use `memguard monitor` or `memguard bench` in Phase 1."
-    )
-
-
-@app.command("restore-all")
-def restore_all() -> None:
-    """Restore any throttled or modified processes (implemented in Phase 2)."""
-    console.print(
-        "[yellow]memguard restore-all is scheduled for Phase 2.[/yellow] "
-        "No processes are modified in Phase 1."
-    )
 
 
 def _print_summary_table(summary: dict[str, object]) -> None:
@@ -286,6 +412,8 @@ def _print_summary_table(summary: dict[str, object]) -> None:
         "Self CPU % total (mean / max)",
         f"{oh.get('cpu_pct_mean')}% / {oh.get('cpu_pct_max')}%",
     )
+    if "policy_actions" in summary:
+        table.add_row("Policy Actions", json.dumps(summary["policy_actions"]))
     console.print(table)
 
 

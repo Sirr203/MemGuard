@@ -35,8 +35,37 @@ pages_output_high = 300.0
 # Exponential moving average alpha in (0, 1]; 0.4 ~ 3s smoothing at 1 Hz
 ewma_alpha = 0.40
 
+[activity]
+# Disk/network I/O rate above this threshold marks a process as busy (bytes/sec)
+io_busy_bytes_per_sec = 524288.0
+# Seconds a background process must remain idle before Step 1/2 throttling
+process_idle_grace_sec = 30.0
+# Seconds a high-memory process must stay idle before Step 3 working-set trim
+trim_idle_sec = 180.0
+trim_min_working_set_mb = 80.0
+trim_cooldown_sec = 180.0
+max_trims_per_tick = 2
+# Step 5 experimental suspend idle threshold (only used if explicitly enabled)
+suspend_idle_sec = 600.0
+
+[policy]
+# Hysteresis thresholds on 0-100 EWMA pressure score
+elevated_enter = 55.0
+elevated_exit = 45.0
+high_enter = 70.0
+high_exit = 60.0
+critical_enter = 85.0
+critical_exit = 75.0
+
+# Dwell times prevent flapping across boundary crossings
+enter_dwell_sec = 3.0
+exit_dwell_sec = 8.0
+
+# Win32 MEMORY_PRIORITY_LOW = 2, MEMORY_PRIORITY_VERY_LOW = 1
+target_memory_priority = 2
+
 [safety]
-# Never touch these processes (case-insensitive executable names without path)
+# Never touch these processes (case-insensitive executable names)
 whitelist = [
     "System",
     "Idle",
@@ -55,11 +84,34 @@ whitelist = [
     "SecurityHealthService.exe",
     "audiodg.exe",
     "SearchIndexer.exe",
+    "ShellHost.exe",
+    "StartMenuExperienceHost.exe",
+    "TextInputHost.exe",
+    "taskhostw.exe",
+    "RuntimeBroker.exe",
+    "ctfmon.exe",
+    "fontdrvhost.exe",
+]
+# Protected if they have active child commands running
+terminal_hosts = [
+    "WindowsTerminal.exe",
+    "OpenConsole.exe",
+    "conhost.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd.exe",
+    "wsl.exe",
+    "bash.exe",
 ]
 blacklist = []
 
+[experimental]
+# NtSuspendProcess is disabled by default and requires an explicit whitelist
+enable_process_suspend = false
+suspend_whitelist = []
+
 [bench]
-output_dir = "benchmarks/baseline"
+output_dir = "benchmarks/baseline/system_managed"
 default_duration_sec = 120
 scenario_c_duration_sec = 600
 flush_every_samples = 5

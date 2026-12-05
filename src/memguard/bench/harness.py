@@ -7,14 +7,17 @@ import json
 import os
 import statistics
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 import psutil
 
+from memguard.activity.tracker import ActivityTracker
+from memguard.actuators.ledger import ActionLedger
 from memguard.config.schema import MemGuardConfig
 from memguard.monitor.memory import (
     ProcessMemInfo,
@@ -25,6 +28,7 @@ from memguard.monitor.memory import (
 from memguard.monitor.pdh import PdhSampler, PdhSnapshot
 from memguard.monitor.pressure import PressureBreakdown, PressureScorer
 from memguard.monitor.responsiveness import ResponsivenessMonitor, ResponsivenessSnapshot
+from memguard.policy.engine import RulePolicyEngine
 
 CSV_COLUMNS: tuple[str, ...] = (
     "timestamp_iso",
@@ -302,6 +306,7 @@ class BenchmarkRunResult:
     csv_path: Path
     summary_path: Path
     summary: dict[str, object]
+    decision_log_path: Path | None = None
 
 
 class BenchmarkHarness:
@@ -321,14 +326,21 @@ class BenchmarkHarness:
         scenario: str,
         duration_sec: int,
         output_dir: Path,
+        controller_mode: Literal["off", "dry-run", "active"] = "off",
         on_sample: Callable[[SampleRecord], None] | None = None,
     ) -> BenchmarkRunResult:
         """Execute a benchmark capture loop at ``sample_interval_sec`` resolution."""
         output_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         safe_scenario = scenario.lower().replace(" ", "_")
-        csv_path = output_dir / f"scenario_{safe_scenario}_{stamp}.csv"
-        summary_path = output_dir / f"scenario_{safe_scenario}_{stamp}_summary.json"
+        mode_suffix = "" if controller_mode == "off" else f"_{controller_mode.replace('-', '')}"
+        csv_path = output_dir / f"scenario_{safe_scenario}{mode_suffix}_{stamp}.csv"
+        summary_path = output_dir / f"scenario_{safe_scenario}{mode_suffix}_{stamp}_summary.json"
+        decision_log_path = (
+            output_dir / f"scenario_{safe_scenario}{mode_suffix}_{stamp}_decisions.jsonl"
+            if controller_mode != "off"
+            else None
+        )
 
         interval = self._config.monitor.sample_interval_sec
         flush_every = self._config.bench.flush_every_samples
@@ -336,70 +348,142 @@ class BenchmarkHarness:
 
         self._scorer.reset()
 
-        with (
-            PdhSampler() as pdh_sampler,
-            ResponsivenessMonitor(
-                timer_interval_ms=self._config.monitor.timer_probe_interval_ms,
-                stutter_threshold_ms=self._config.monitor.stutter_threshold_ms,
-            ) as resp_monitor,
-            csv_path.open("w", encoding="utf-8", newline="") as handle,
-        ):
-            writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
-            writer.writeheader()
+        tracker: ActivityTracker | None = None
+        ledger: ActionLedger | None = None
+        engine: RulePolicyEngine | None = None
+        action_counts: Counter[str] = Counter()
 
-            start_mono = time.monotonic()
-            next_tick = start_mono + interval
-            total_steps = max(1, int(round(duration_sec / interval)))
+        if controller_mode != "off":
+            tracker = ActivityTracker(
+                terminal_hosts=self._config.safety.terminal_hosts,
+                io_busy_bytes_per_sec=self._config.activity.io_busy_bytes_per_sec,
+            )
+            ledger = ActionLedger(
+                dry_run=(controller_mode == "dry-run"),
+                state_file=Path(self._config.logging.log_dir) / "active_state.json",
+            )
+            engine = RulePolicyEngine(self._config, self_pid=os.getpid())
 
-            for step in range(1, total_steps + 1):
-                now_mono = time.monotonic()
-                sleep_for = next_tick - now_mono
-                if sleep_for > 0:
-                    time.sleep(sleep_for)
-                next_tick += interval
+        log_handle = (
+            decision_log_path.open("w", encoding="utf-8") if decision_log_path is not None else None
+        )
 
-                mem_snap = read_system_memory()
-                pdh_snap = pdh_sampler.sample()
-                resp_snap = resp_monitor.sample()
-                top_procs = pdh_sampler.read_top_processes(
-                    limit=self._config.monitor.top_processes_count
-                )
-                if top_procs is None:
-                    top_procs = read_top_processes(limit=self._config.monitor.top_processes_count)
-                pressure_bd = self._scorer.score(
-                    avail_mb=mem_snap.avail_mb,
-                    commit_ratio=mem_snap.commit_ratio,
-                    pages_input_sec=pdh_snap.pages_input_sec,
-                    pagefile_pct=pdh_snap.pagefile_pct,
-                    pages_output_sec=pdh_snap.pages_output_sec,
-                )
+        try:
+            with (
+                PdhSampler() as pdh_sampler,
+                ResponsivenessMonitor(
+                    timer_interval_ms=self._config.monitor.timer_probe_interval_ms,
+                    stutter_threshold_ms=self._config.monitor.stutter_threshold_ms,
+                ) as resp_monitor,
+                csv_path.open("w", encoding="utf-8", newline="") as handle,
+            ):
+                writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
+                writer.writeheader()
 
-                rss_mb = round(self._proc.memory_info().rss / (1024.0 * 1024.0), 2)
-                raw_cpu = self._proc.cpu_percent(interval=None)
-                cpu_pct = round(raw_cpu / self._logical_cpus, 3)
+                start_mono = time.monotonic()
+                next_tick = start_mono + interval
+                total_steps = max(1, int(round(duration_sec / interval)))
 
-                record = SampleRecord(
-                    timestamp_iso=datetime.now(UTC).isoformat(timespec="seconds"),
-                    elapsed_s=step,
-                    scenario=scenario,
-                    pressure=pressure_bd,
-                    memory=mem_snap,
-                    pdh=pdh_snap,
-                    responsiveness=resp_snap,
-                    self_rss_mb=rss_mb,
-                    self_cpu_pct=cpu_pct,
-                    top_processes=top_procs,
-                )
-                records.append(record)
-                writer.writerow(record.to_csv_row())
+                for step in range(1, total_steps + 1):
+                    now_mono = time.monotonic()
+                    sleep_for = next_tick - now_mono
+                    if sleep_for > 0:
+                        time.sleep(sleep_for)
+                    next_tick += interval
 
-                if step % flush_every == 0:
-                    handle.flush()
-                if on_sample is not None:
-                    on_sample(record)
+                    ts_iso = datetime.now(UTC).isoformat(timespec="seconds")
+                    mem_snap = read_system_memory()
+                    pdh_snap = pdh_sampler.sample()
+                    resp_snap = resp_monitor.sample()
+                    top_procs = pdh_sampler.read_top_processes(
+                        limit=self._config.monitor.top_processes_count
+                    )
+                    if top_procs is None:
+                        top_procs = read_top_processes(
+                            limit=self._config.monitor.top_processes_count
+                        )
+                    pressure_bd = self._scorer.score(
+                        avail_mb=mem_snap.avail_mb,
+                        commit_ratio=mem_snap.commit_ratio,
+                        pages_input_sec=pdh_snap.pages_input_sec,
+                        pagefile_pct=pdh_snap.pagefile_pct,
+                        pages_output_sec=pdh_snap.pages_output_sec,
+                    )
 
-            handle.flush()
+                    if tracker is not None and engine is not None and ledger is not None:
+                        frame = tracker.sample(now_mono=time.monotonic())
+                        events = engine.step(
+                            pressure_score=pressure_bd.ewma_score,
+                            frame=frame,
+                            ledger=ledger,
+                        )
+                        for ev in events:
+                            action_counts[ev.action] += 1
+                            if log_handle is not None:
+                                log_handle.write(json.dumps({"ts": ts_iso, **ev.to_dict()}) + "\n")
+                        if events and log_handle is not None:
+                            log_handle.flush()
+
+                    rss_mb = round(self._proc.memory_info().rss / (1024.0 * 1024.0), 2)
+                    raw_cpu = self._proc.cpu_percent(interval=None)
+                    cpu_pct = round(raw_cpu / self._logical_cpus, 3)
+
+                    record = SampleRecord(
+                        timestamp_iso=ts_iso,
+                        elapsed_s=step,
+                        scenario=scenario,
+                        pressure=pressure_bd,
+                        memory=mem_snap,
+                        pdh=pdh_snap,
+                        responsiveness=resp_snap,
+                        self_rss_mb=rss_mb,
+                        self_cpu_pct=cpu_pct,
+                        top_processes=top_procs,
+                    )
+                    records.append(record)
+                    writer.writerow(record.to_csv_row())
+
+                    if step % flush_every == 0:
+                        handle.flush()
+                    if on_sample is not None:
+                        on_sample(record)
+
+                handle.flush()
+        finally:
+            if ledger is not None:
+                restored = ledger.restore_all()
+                for res in restored:
+                    action_counts[res.action] += 1
+                    if log_handle is not None:
+                        log_handle.write(
+                            json.dumps(
+                                {
+                                    "ts": datetime.now(UTC).isoformat(timespec="seconds"),
+                                    "level": engine.level.name if engine is not None else "EXIT",
+                                    "pressure_score": 0.0,
+                                    "action": res.action,
+                                    "pid": res.pid,
+                                    "name": res.name,
+                                    "detail": res.detail,
+                                    "reason": "bench_exit_restore_all",
+                                    "dry_run": res.dry_run,
+                                    "ok": res.ok,
+                                    "error": res.error,
+                                }
+                            )
+                            + "\n"
+                        )
+            if log_handle is not None:
+                log_handle.close()
 
         summary = summarize_samples(records, scenario=scenario)
+        summary["controller_mode"] = controller_mode
+        if controller_mode != "off":
+            summary["policy_actions"] = dict(action_counts)
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
-        return BenchmarkRunResult(csv_path=csv_path, summary_path=summary_path, summary=summary)
+        return BenchmarkRunResult(
+            csv_path=csv_path,
+            summary_path=summary_path,
+            summary=summary,
+            decision_log_path=decision_log_path,
+        )

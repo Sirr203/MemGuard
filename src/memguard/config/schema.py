@@ -67,6 +67,40 @@ class PressureConfig(BaseModel):
     thresholds: PressureThresholdsConfig = Field(default_factory=PressureThresholdsConfig)
 
 
+class ActivityConfig(BaseModel):
+    """Thresholds for process idleness and I/O busy detection."""
+
+    io_busy_bytes_per_sec: float = Field(default=524288.0, ge=0.0)
+    process_idle_grace_sec: float = Field(default=30.0, ge=0.0)
+    trim_idle_sec: float = Field(default=180.0, ge=0.0)
+    trim_min_working_set_mb: float = Field(default=80.0, ge=1.0)
+    trim_cooldown_sec: float = Field(default=180.0, ge=10.0)
+    max_trims_per_tick: int = Field(default=2, ge=1, le=20)
+    suspend_idle_sec: float = Field(default=600.0, ge=30.0)
+
+
+class PolicyConfig(BaseModel):
+    """Hysteresis bands and escalation parameters."""
+
+    elevated_enter: float = Field(default=55.0, ge=0.0, le=100.0)
+    elevated_exit: float = Field(default=45.0, ge=0.0, le=100.0)
+    high_enter: float = Field(default=70.0, ge=0.0, le=100.0)
+    high_exit: float = Field(default=60.0, ge=0.0, le=100.0)
+    critical_enter: float = Field(default=85.0, ge=0.0, le=100.0)
+    critical_exit: float = Field(default=75.0, ge=0.0, le=100.0)
+    enter_dwell_sec: float = Field(default=3.0, ge=0.0)
+    exit_dwell_sec: float = Field(default=8.0, ge=0.0)
+    target_memory_priority: int = Field(default=2, ge=1, le=5)
+
+    @model_validator(mode="after")
+    def validate_bands(self) -> PolicyConfig:
+        if not (self.elevated_exit < self.elevated_enter <= self.high_enter <= self.critical_enter):
+            raise ValueError("Policy enter thresholds must be ordered and above elevated_exit")
+        if self.high_exit >= self.high_enter or self.critical_exit >= self.critical_enter:
+            raise ValueError("Exit thresholds must be strictly below their enter thresholds")
+        return self
+
+
 class SafetyConfig(BaseModel):
     """Process protection rules."""
 
@@ -89,15 +123,41 @@ class SafetyConfig(BaseModel):
             "SecurityHealthService.exe",
             "audiodg.exe",
             "SearchIndexer.exe",
+            "ShellHost.exe",
+            "StartMenuExperienceHost.exe",
+            "TextInputHost.exe",
+            "taskhostw.exe",
+            "RuntimeBroker.exe",
+            "ctfmon.exe",
+            "fontdrvhost.exe",
+        ]
+    )
+    terminal_hosts: list[str] = Field(
+        default_factory=lambda: [
+            "WindowsTerminal.exe",
+            "OpenConsole.exe",
+            "conhost.exe",
+            "powershell.exe",
+            "pwsh.exe",
+            "cmd.exe",
+            "wsl.exe",
+            "bash.exe",
         ]
     )
     blacklist: list[str] = Field(default_factory=list)
 
 
+class ExperimentalConfig(BaseModel):
+    """Opt-in experimental features disabled by default."""
+
+    enable_process_suspend: bool = False
+    suspend_whitelist: list[str] = Field(default_factory=list)
+
+
 class BenchConfig(BaseModel):
     """Benchmark runner defaults."""
 
-    output_dir: str = "benchmarks/baseline"
+    output_dir: str = "benchmarks/baseline/system_managed"
     default_duration_sec: int = Field(default=120, ge=5)
     scenario_c_duration_sec: int = Field(default=600, ge=10)
     flush_every_samples: int = Field(default=5, ge=1)
@@ -114,6 +174,9 @@ class MemGuardConfig(BaseModel):
 
     monitor: MonitorConfig = Field(default_factory=MonitorConfig)
     pressure: PressureConfig = Field(default_factory=PressureConfig)
+    activity: ActivityConfig = Field(default_factory=ActivityConfig)
+    policy: PolicyConfig = Field(default_factory=PolicyConfig)
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
+    experimental: ExperimentalConfig = Field(default_factory=ExperimentalConfig)
     bench: BenchConfig = Field(default_factory=BenchConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)

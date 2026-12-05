@@ -32,13 +32,15 @@ Run inside a standard (non-elevated) PowerShell terminal so Windows PDH counters
 
 ```powershell
 # 1. Run Scenario A (Idle desktop, 120s)
-.\.venv\Scripts\memguard.exe bench --scenario A --duration 120 --out benchmarks\baseline
+.\.venv\Scripts\memguard.exe bench --scenario A --duration 120 --out benchmarks\baseline\system_managed
 
 # 2. Launch Scenario B workload (VS Code + 15 Chrome tabs; use --browser edge for Edge)
 .\.venv\Scripts\python.exe scripts\launch_scenario_b.py --browser chrome
 # Wait ~15 seconds for tabs to finish loading, then record Scenario B (180s):
-.\.venv\Scripts\memguard.exe bench --scenario B --duration 180 --out benchmarks\baseline
+.\.venv\Scripts\memguard.exe bench --scenario B --duration 180 --out benchmarks\baseline\system_managed
 
 # 3. With the same Scenario B workload open, record Scenario C while coding/switching tabs for 10 min:
-.\.venv\Scripts\memguard.exe bench --scenario C --duration 600 --out benchmarks\baseline
+.\.venv\Scripts\memguard.exe bench --scenario C --duration 600 --out benchmarks\baseline\system_managed
 ```
+
+> Previous fixed-pagefile (`1839 + 1839 MB`) baseline traces are preserved under `benchmarks/baseline/fixed_pagefile/`.

@@ -203,7 +203,7 @@ def report(
     """Summarize a benchmark CSV and render charts (full HTML report in Phase 5)."""
     target_csv = csv_path
     if target_csv is None:
-        candidates = sorted(Path("benchmarks/baseline").glob("*.csv"))
+        candidates = sorted(Path("benchmarks/baseline").rglob("*.csv"))
         if not candidates:
             console.print("[red]No CSV files found under benchmarks/baseline.[/red]")
             raise typer.Exit(code=1)

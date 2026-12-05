@@ -1,0 +1,23 @@
+{
+  "tier": "fixed_pagefile",
+  "description": "Initial baseline collected before switching Windows pagefile to System Managed.",
+  "system_config": {
+    "os": "Microsoft Windows 11 Home Single Language 10.0.26300",
+    "hardware": "Acer Swift SF314-42 (AMD Ryzen 5 4500U, 2x4 GiB LPDDR4X-3200)",
+    "total_usable_ram_mb": 7549.3,
+    "automatic_managed_pagefile": false,
+    "pagefile_settings": [
+      { "path": "c:\\pagefile.sys", "initial_mb": 1839, "maximum_mb": 1839 },
+      { "path": "d:\\pagefile.sys", "initial_mb": 1839, "maximum_mb": 1839 }
+    ],
+    "total_pagefile_mb": 3678,
+    "commit_limit_mb": 11227.3
+  },
+  "runs": {
+    "scenario_a_warm": "scenario_a_20261205_032204.csv",
+    "scenario_a_clean": "scenario_a_20261205_035030.csv",
+    "scenario_b_commit_exhausted": "scenario_b_20261205_035949.csv",
+    "scenario_c_normal_use": "scenario_c_20261205_040326.csv"
+  },
+  "notes": "Scenario B hit 100.00% commit ceiling (11227.3 MB), preventing 15 simultaneous tabs and causing OpenBLAS VirtualAlloc failure during end-of-run chart rendering."
+}

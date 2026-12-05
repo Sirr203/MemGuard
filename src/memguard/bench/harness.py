@@ -18,6 +18,7 @@ import psutil
 
 from memguard.activity.tracker import ActivityTracker
 from memguard.actuators.ledger import ActionLedger
+from memguard.browser_bridge.bridge import BrowserBridgeServer
 from memguard.config.schema import MemGuardConfig
 from memguard.monitor.memory import (
     ProcessMemInfo,
@@ -327,6 +328,7 @@ class BenchmarkHarness:
         duration_sec: int,
         output_dir: Path,
         controller_mode: Literal["off", "dry-run", "active"] = "off",
+        enable_browser_discard: bool = True,
         on_sample: Callable[[SampleRecord], None] | None = None,
     ) -> BenchmarkRunResult:
         """Execute a benchmark capture loop at ``sample_interval_sec`` resolution."""
@@ -351,6 +353,7 @@ class BenchmarkHarness:
         tracker: ActivityTracker | None = None
         ledger: ActionLedger | None = None
         engine: RulePolicyEngine | None = None
+        bridge: BrowserBridgeServer | None = None
         action_counts: Counter[str] = Counter()
 
         if controller_mode != "off":
@@ -364,6 +367,9 @@ class BenchmarkHarness:
                 state_file=Path(self._config.logging.log_dir) / "active_state.json",
             )
             engine = RulePolicyEngine(self._config, self_pid=os.getpid())
+            if enable_browser_discard and self._config.browser.enable_tab_discard:
+                bridge = BrowserBridgeServer()
+                bridge.start()
 
         log_handle = (
             decision_log_path.open("w", encoding="utf-8") if decision_log_path is not None else None
@@ -413,15 +419,31 @@ class BenchmarkHarness:
 
                     if tracker is not None and engine is not None and ledger is not None:
                         frame = tracker.sample(now_mono=time.monotonic())
+                        live_tabs = bridge.get_tabs() if bridge is not None else None
                         events = engine.step(
                             pressure_score=pressure_bd.ewma_score,
                             frame=frame,
                             ledger=ledger,
+                            tabs=live_tabs,
+                            browser_bridge=bridge,
+                            enable_browser_discard=enable_browser_discard,
                         )
                         for ev in events:
                             action_counts[ev.action] += 1
                             if log_handle is not None:
                                 log_handle.write(json.dumps({"ts": ts_iso, **ev.to_dict()}) + "\n")
+                        if bridge is not None:
+                            for outcome in bridge.pop_discard_results():
+                                for item in outcome.get("results", []):  # type: ignore[union-attr]
+                                    if isinstance(item, dict) and item.get("ok"):
+                                        action_counts["browser_tab_discarded"] += 1
+                                if log_handle is not None:
+                                    ack = {
+                                        "ts": ts_iso,
+                                        "action": "browser_discard_ack",
+                                        **outcome,
+                                    }
+                                    log_handle.write(json.dumps(ack) + "\n")
                         if events and log_handle is not None:
                             log_handle.flush()
 
@@ -476,9 +498,16 @@ class BenchmarkHarness:
                         )
             if log_handle is not None:
                 log_handle.close()
+            if bridge is not None:
+                bridge.stop()
 
         summary = summarize_samples(records, scenario=scenario)
         summary["controller_mode"] = controller_mode
+        summary["browser_discard_enabled"] = bool(
+            controller_mode != "off"
+            and enable_browser_discard
+            and self._config.browser.enable_tab_discard
+        )
         if controller_mode != "off":
             summary["policy_actions"] = dict(action_counts)
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")

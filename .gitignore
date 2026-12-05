@@ -16,11 +16,14 @@ dist/
 .coverage
 htmlcov/
 
-# Runtime logs and temporary test artifacts
+# Runtime logs, active state, and machine-local Native Messaging artifacts
 logs/
 *.jsonl
 *.log
 tmp/
+active_state.json
+scripts/memguard_native_host.bat
+extension/com.memguard.bridge.json
 
 # Keep benchmark baseline/result CSVs and PNGs tracked, ignore scratch files
 benchmarks/**/scratch/

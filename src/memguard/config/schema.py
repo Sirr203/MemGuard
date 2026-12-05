@@ -168,6 +168,27 @@ class ExperimentalConfig(BaseModel):
     suspend_whitelist: list[str] = Field(default_factory=list)
 
 
+class BrowserConfig(BaseModel):
+    """Phase 3 browser extension tab-discard policy configuration."""
+
+    enable_tab_discard: bool = True
+    tab_idle_sec: float = Field(default=120.0, ge=10.0)
+    max_discards_per_tick: int = Field(default=2, ge=1, le=20)
+    discard_cooldown_sec: float = Field(default=20.0, ge=1.0)
+    protected_url_schemes: list[str] = Field(
+        default_factory=lambda: [
+            "chrome",
+            "edge",
+            "coccoc",
+            "brave",
+            "about",
+            "devtools",
+            "chrome-extension",
+        ]
+    )
+    protected_domains: list[str] = Field(default_factory=list)
+
+
 class BenchConfig(BaseModel):
     """Benchmark runner defaults."""
 
@@ -192,5 +213,6 @@ class MemGuardConfig(BaseModel):
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     experimental: ExperimentalConfig = Field(default_factory=ExperimentalConfig)
+    browser: BrowserConfig = Field(default_factory=BrowserConfig)
     bench: BenchConfig = Field(default_factory=BenchConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)

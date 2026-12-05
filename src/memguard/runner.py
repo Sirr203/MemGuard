@@ -14,6 +14,7 @@ import psutil
 
 from memguard.activity.tracker import ActivityTracker
 from memguard.actuators.ledger import ActionLedger
+from memguard.browser_bridge.bridge import BrowserBridgeServer
 from memguard.config.schema import MemGuardConfig
 from memguard.monitor.memory import read_system_memory
 from memguard.monitor.pdh import PdhSampler
@@ -60,6 +61,7 @@ def run_manager(
     duration_sec: int = 0,
     interval_sec: float | None = None,
     log_dir: Path | None = None,
+    enable_browser_discard: bool = True,
     on_tick: Callable[[RunTickSummary], None] | None = None,
 ) -> ManagerRunSummary:
     """Execute the adaptive memory-pressure control loop with guaranteed restore on exit."""
@@ -91,10 +93,18 @@ def run_manager(
     cpu_samples: list[float] = []
     restored_count = 0
 
+    bridge: BrowserBridgeServer | None = (
+        BrowserBridgeServer()
+        if (enable_browser_discard and config.browser.enable_tab_discard)
+        else None
+    )
+
     with (
         PdhSampler() as pdh,
         log_path.open("a", encoding="utf-8") as log_handle,
     ):
+        if bridge is not None:
+            bridge.start()
         try:
             start_mono = time.monotonic()
             next_tick = start_mono + step_sec
@@ -119,16 +129,27 @@ def run_manager(
                     pages_output_sec=pdh_snap.pages_output_sec,
                 )
                 frame = tracker.sample(now_mono=now_mono)
+                live_tabs = bridge.get_tabs() if bridge is not None else None
                 events = engine.step(
                     pressure_score=pressure_bd.ewma_score,
                     frame=frame,
                     ledger=ledger,
+                    tabs=live_tabs,
+                    browser_bridge=bridge,
+                    enable_browser_discard=enable_browser_discard,
                 )
 
                 for ev in events:
                     actions_logged += 1
                     record = {"ts": ts_iso, **ev.to_dict()}
                     log_handle.write(json.dumps(record) + "\n")
+                if bridge is not None:
+                    for outcome in bridge.pop_discard_results():
+                        actions_logged += 1
+                        log_handle.write(
+                            json.dumps({"ts": ts_iso, "action": "browser_discard_ack", **outcome})
+                            + "\n"
+                        )
                 if events:
                     log_handle.flush()
 
@@ -183,6 +204,8 @@ def run_manager(
                         + "\n"
                     )
                 log_handle.flush()
+            if bridge is not None:
+                bridge.stop()
 
     return ManagerRunSummary(
         dry_run=dry_run,

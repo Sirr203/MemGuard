@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "MemGuard Tab Guard",
+  "version": "0.1.0",
+  "description": "Reports idle tab metadata over Native Messaging and discards eligible idle background tabs via chrome.tabs.discard.",
+  "permissions": [
+    "tabs",
+    "nativeMessaging",
+    "alarms"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content_guard.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MemGuard Tab Guard"
+  }
+}

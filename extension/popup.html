@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>MemGuard Tab Guard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; width: 250px; margin: 12px; color: #1f2937; }
+    h3 { margin: 0 0 8px 0; font-size: 14px; }
+    .row { display: flex; justify-content: space-between; margin: 4px 0; font-size: 12px; }
+    .badge { font-weight: 600; }
+    .ok { color: #059669; }
+    .warn { color: #d97706; }
+    .err { color: #dc2626; font-size: 11px; margin-top: 6px; word-break: break-word; }
+    button { margin-top: 10px; width: 100%; padding: 6px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h3>MemGuard Tab Guard</h3>
+  <div class="row"><span>Native Bridge:</span><span id="status" class="badge">...</span></div>
+  <div class="row"><span>Total Tabs:</span><span id="total">-</span></div>
+  <div class="row"><span>Discarded:</span><span id="discarded">-</span></div>
+  <div class="row"><span>Protected:</span><span id="protected">-</span></div>
+  <div id="error" class="err"></div>
+  <button id="reconnect">Reconnect Bridge</button>
+  <script src="popup.js"></script>
+</body>
+</html>

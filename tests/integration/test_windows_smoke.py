@@ -80,3 +80,123 @@ def test_activity_tracker_and_reversible_actuators_on_child_process(tmp_path: Pa
     finally:
         proc.terminate()
         proc.wait(timeout=5)
+
+
+def test_named_pipe_bridge_roundtrip_without_network_ports() -> None:
+    import json
+    import os
+
+    import win32file  # type: ignore[import-untyped]
+
+    from memguard.browser_bridge.bridge import BrowserBridgeServer
+    from memguard.browser_bridge.pipe_ipc import connect_named_pipe
+
+    pipe_name = rf"\\.\pipe\memguard_smoke_test_{os.getpid()}"
+    with BrowserBridgeServer(pipe_name=pipe_name) as bridge:
+        time.sleep(0.1)
+        handle = connect_named_pipe(pipe_name)
+        assert handle is not None
+        try:
+            report = {
+                "type": "tabs_report",
+                "browser": "chrome",
+                "tabs": [
+                    {
+                        "id": 42,
+                        "windowId": 1,
+                        "scheme": "https",
+                        "host": "docs.python.org",
+                        "isProtectedUrl": False,
+                        "lastAccessed": 1000,
+                        "audible": False,
+                        "pinned": False,
+                        "active": False,
+                        "discarded": False,
+                        "hasUnsavedForm": False,
+                    }
+                ],
+            }
+            win32file.WriteFile(handle, (json.dumps(report) + "\n").encode("utf-8"))
+
+            deadline = time.monotonic() + 2.0
+            tabs = []
+            while time.monotonic() < deadline:
+                tabs = bridge.get_tabs()
+                if tabs:
+                    break
+                time.sleep(0.05)
+
+            assert len(tabs) == 1
+            assert tabs[0].tab_id == 42
+
+            req_id = bridge.request_discard(tabs[0].client_id, [42], min_idle_ms=60000)
+            assert req_id is not None
+            _, chunk = win32file.ReadFile(handle, 4096)
+            cmd = json.loads(chunk.decode("utf-8").strip())
+            assert cmd["type"] == "discard_tabs"
+            assert cmd["tabIds"] == [42]
+        finally:
+            win32file.CloseHandle(handle)
+
+
+def test_native_host_subprocess_stdio_to_named_pipe_e2e() -> None:
+    import os
+
+    from memguard.browser_bridge.bridge import BrowserBridgeServer
+    from memguard.browser_bridge.protocol import encode_native_message, read_native_message
+
+    pipe_name = rf"\\.\pipe\memguard_native_e2e_{os.getpid()}"
+    with BrowserBridgeServer(pipe_name=pipe_name) as bridge:
+        child_code = (
+            "from memguard.browser_bridge.native_host import run_native_host; "
+            f"run_native_host(pipe_name=r'{pipe_name}')"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", child_code],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert proc.stdin is not None and proc.stdout is not None
+        try:
+            report = {
+                "type": "tabs_report",
+                "browser": "chrome",
+                "tabs": [
+                    {
+                        "id": 99,
+                        "windowId": 1,
+                        "scheme": "https",
+                        "host": "react.dev",
+                        "isProtectedUrl": False,
+                        "lastAccessed": 1000,
+                        "audible": False,
+                        "pinned": False,
+                        "active": False,
+                        "discarded": False,
+                        "hasUnsavedForm": False,
+                    }
+                ],
+            }
+            proc.stdin.write(encode_native_message(report))
+            proc.stdin.flush()
+
+            deadline = time.monotonic() + 4.0
+            tabs = []
+            while time.monotonic() < deadline:
+                tabs = bridge.get_tabs()
+                if tabs:
+                    break
+                time.sleep(0.05)
+
+            assert len(tabs) == 1 and tabs[0].tab_id == 99
+            req_id = bridge.request_discard(tabs[0].client_id, [99], min_idle_ms=60000)
+            assert req_id is not None
+
+            cmd = read_native_message(proc.stdout)
+            assert cmd is not None
+            assert cmd["type"] == "discard_tabs"
+            assert cmd["tabIds"] == [99]
+        finally:
+            proc.stdin.close()
+            proc.wait(timeout=5)

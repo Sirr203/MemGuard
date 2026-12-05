@@ -128,6 +128,24 @@ blacklist = []
 enable_process_suspend = false
 suspend_whitelist = []
 
+[browser]
+# Phase 3: Chrome / Edge / Coc Coc MV3 Native Messaging tab discard
+enable_tab_discard = true
+# Minimum seconds since a tab was last accessed before considering discard
+tab_idle_sec = 120.0
+max_discards_per_tick = 2
+discard_cooldown_sec = 20.0
+protected_url_schemes = [
+    "chrome",
+    "edge",
+    "coccoc",
+    "brave",
+    "about",
+    "devtools",
+    "chrome-extension",
+]
+protected_domains = []
+
 [bench]
 output_dir = "benchmarks/baseline/system_managed"
 default_duration_sec = 120

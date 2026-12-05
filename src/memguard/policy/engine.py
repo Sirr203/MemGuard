@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import Protocol
 
 from memguard.activity.tracker import ActivityFrame, ProcessActivity
 from memguard.actuators.base import ActionResult
 from memguard.actuators.ledger import ActionLedger
+from memguard.browser_bridge.protocol import TabInfo
 from memguard.config.schema import MemGuardConfig
 from memguard.policy.safety import evaluate_safety
+from memguard.policy.tabs import select_discard_candidates
+
+
+class BrowserBridgeProtocol(Protocol):
+    """Minimal bridge interface needed by RulePolicyEngine for Step 4."""
+
+    def request_discard(
+        self, client_id: str, tab_ids: list[int], *, min_idle_ms: int
+    ) -> str | None: ...
 
 
 class PressureLevel(IntEnum):
@@ -130,6 +142,7 @@ class RulePolicyEngine:
         self._config = config
         self._self_pid = self_pid
         self._state_machine = HysteresisStateMachine(config)
+        self._last_discard_mono: float = -1e9
 
     @property
     def level(self) -> PressureLevel:
@@ -141,6 +154,10 @@ class RulePolicyEngine:
         pressure_score: float,
         frame: ActivityFrame,
         ledger: ActionLedger,
+        tabs: list[TabInfo] | None = None,
+        browser_bridge: BrowserBridgeProtocol | None = None,
+        now_epoch_ms: float | None = None,
+        enable_browser_discard: bool = True,
     ) -> list[PolicyEvent]:
         """Run one policy evaluation tick and return emitted events."""
         prev_level = self._state_machine.level
@@ -339,6 +356,55 @@ class RulePolicyEngine:
                         f"experimental_suspend idle={proc.idle_seconds:.0f}s",
                     )
                 )
+
+        # Step 4: Ask connected browser extension(s) to discard eligible idle tabs (HIGH+)
+        browser_cfg = self._config.browser
+        if (
+            enable_browser_discard
+            and browser_cfg.enable_tab_discard
+            and level >= PressureLevel.HIGH
+            and tabs
+            and (frame.timestamp_mono - self._last_discard_mono) >= browser_cfg.discard_cooldown_sec
+        ):
+            epoch_ms = (time.time() * 1000.0) if now_epoch_ms is None else now_epoch_ms
+            selected = select_discard_candidates(tabs, browser_cfg, now_ms=epoch_ms)
+            if selected:
+                self._last_discard_mono = frame.timestamp_mono
+                by_client: dict[str, list[TabInfo]] = {}
+                for tab in selected:
+                    by_client.setdefault(tab.client_id, []).append(tab)
+
+                min_idle_ms = int(browser_cfg.tab_idle_sec * 1000)
+                for client_id, client_tabs in by_client.items():
+                    tab_ids = [t.tab_id for t in client_tabs]
+                    req_id: str | None = None
+                    if not ledger.dry_run and browser_bridge is not None:
+                        req_id = browser_bridge.request_discard(
+                            client_id, tab_ids, min_idle_ms=min_idle_ms
+                        )
+                    for tab in client_tabs:
+                        idle_s = tab.idle_seconds(epoch_ms)
+                        detail = (
+                            f"would_discard tab={tab.tab_id} host={tab.host or tab.scheme}"
+                            if ledger.dry_run
+                            else f"discard_requested tab={tab.tab_id} req={req_id}"
+                        )
+                        events.append(
+                            PolicyEvent(
+                                timestamp_mono=frame.timestamp_mono,
+                                level=level.name,
+                                pressure_score=pressure_score,
+                                action="browser_discard_tab",
+                                pid=tab.tab_id,
+                                name=tab.browser,
+                                detail=detail,
+                                reason=f"idle={idle_s:.0f}s host={tab.host or tab.scheme}",
+                                dry_run=ledger.dry_run,
+                                ok=ledger.dry_run or (req_id is not None),
+                                working_set_mb=0.0,
+                                idle_seconds=round(idle_s, 1),
+                            )
+                        )
 
         return events
 

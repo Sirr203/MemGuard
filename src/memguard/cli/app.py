@@ -155,6 +155,13 @@ def run(
     log_dir: Annotated[
         Path | None, typer.Option("--log-dir", help="Directory for JSONL decision logs.")
     ] = None,
+    browser_discard: Annotated[
+        bool,
+        typer.Option(
+            "--browser-discard/--no-browser-discard",
+            help="Allow Step 4 browser tab discarding via Native Messaging.",
+        ),
+    ] = True,
     json_output: Annotated[
         bool, typer.Option("--json", help="Emit JSON status lines.")
     ] = False,
@@ -208,6 +215,7 @@ def run(
         duration_sec=duration,
         interval_sec=interval,
         log_dir=log_dir,
+        enable_browser_discard=browser_discard,
         on_tick=_on_tick,
     )
     if not json_output:
@@ -329,6 +337,13 @@ def bench(
             "--mode", "-m", help="Controller mode during benchmark: off, dry-run, active."
         ),
     ] = "off",
+    browser_discard: Annotated[
+        bool,
+        typer.Option(
+            "--browser-discard/--no-browser-discard",
+            help="Enable Step 4 browser tab discard when controller is active/dry-run.",
+        ),
+    ] = True,
     no_charts: Annotated[
         bool, typer.Option("--no-charts", help="Skip PNG chart generation.")
     ] = False,
@@ -362,6 +377,7 @@ def bench(
         duration_sec=run_duration,
         output_dir=target_dir,
         controller_mode=mode,
+        enable_browser_discard=browser_discard,
         on_sample=_progress,
     )
 
@@ -433,6 +449,13 @@ def bench_multi(
         Literal["off", "dry-run", "active"],
         typer.Option("--mode", "-m", help="Controller mode: off, dry-run, active."),
     ] = "off",
+    browser_discard: Annotated[
+        bool,
+        typer.Option(
+            "--browser-discard/--no-browser-discard",
+            help="Enable Step 4 browser tab discard when controller is active/dry-run.",
+        ),
+    ] = True,
 ) -> None:
     """Run a scenario multiple times under identical conditions for mean & spread analysis."""
     cfg = load_config(config_path)
@@ -444,13 +467,14 @@ def bench_multi(
     for idx in range(1, runs + 1):
         console.print(
             f"[bold cyan]Run {idx}/{runs}[/bold cyan] — Scenario {spec.code} "
-            f"(mode={mode}, duration={run_duration}s)"
+            f"(mode={mode}, browser_discard={browser_discard}, duration={run_duration}s)"
         )
         res = harness.run(
             scenario=spec.code,
             duration_sec=run_duration,
             output_dir=target_dir,
             controller_mode=mode,
+            enable_browser_discard=browser_discard,
         )
         generate_benchmark_charts(
             res.csv_path,
@@ -501,6 +525,37 @@ def compare_multi(
             r.verdict,
         )
     console.print(table)
+
+
+@app.command("browser-status")
+def browser_status(
+    wait_sec: Annotated[
+        int, typer.Option("--wait", "-w", help="Seconds to listen on the Named Pipe.")
+    ] = 8,
+) -> None:
+    """Listen on the MemGuard Named Pipe to verify extension Native Messaging connectivity."""
+    from memguard.browser_bridge.bridge import BrowserBridgeServer
+
+    console.print(
+        f"[cyan]Listening on Named Pipe for {wait_sec}s (no network ports opened)...[/cyan]"
+    )
+    with BrowserBridgeServer() as bridge:
+        console.print(f"Pipe: {bridge.pipe_name}")
+        deadline = time.monotonic() + wait_sec
+        while time.monotonic() < deadline:
+            if bridge.connected_clients_count() > 0:
+                tabs = bridge.get_tabs()
+                console.print(
+                    f"[green]Connected![/green] Clients={bridge.connected_clients_count()}, "
+                    f"Tabs reported={len(tabs)}, "
+                    f"Discarded={sum(1 for t in tabs if t.discarded)}"
+                )
+                return
+            time.sleep(0.5)
+    console.print(
+        "[yellow]No browser extension connected within timeout. "
+        "Ensure the MV3 extension is loaded and Native Host is registered.[/yellow]"
+    )
 
 
 @app.command()

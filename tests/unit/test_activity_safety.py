@@ -87,6 +87,12 @@ def test_safety_blocks_all_protected_categories() -> None:
         safety_cfg=safety_cfg,
         activity_cfg=act_cfg,
     ).reason == "whitelisted"
+    assert evaluate_safety(
+        _make_proc(name="ShellExperienceHost.exe"),
+        self_pid=9999,
+        safety_cfg=safety_cfg,
+        activity_cfg=act_cfg,
+    ).reason == "whitelisted"
 
     eligible = evaluate_safety(
         _make_proc(), self_pid=9999, safety_cfg=safety_cfg, activity_cfg=act_cfg

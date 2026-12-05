@@ -129,6 +129,7 @@ class SafetyConfig(BaseModel):
             "SearchIndexer.exe",
             "SearchHost.exe",
             "ShellHost.exe",
+            "ShellExperienceHost.exe",
             "StartMenuExperienceHost.exe",
             "TextInputHost.exe",
             "taskhostw.exe",

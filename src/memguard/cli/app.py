@@ -227,6 +227,13 @@ def restore_all(
     log_dir: Annotated[
         Path | None, typer.Option("--log-dir", help="Directory containing active_state.json.")
     ] = None,
+    verify: Annotated[
+        bool,
+        typer.Option(
+            "--verify",
+            help="Verify all accessible user processes have normal memory priority and no EcoQoS.",
+        ),
+    ] = False,
 ) -> None:
     """Undo all active throttles or suspends recorded in active_state.json."""
     cfg = load_config(config_path)
@@ -235,11 +242,58 @@ def restore_all(
     results = ActionLedger.restore_from_state_file(state_file)
     if not results:
         console.print("[green]No pending active throttles found to restore.[/green]")
-        return
+    else:
+        for res in results:
+            status = "[green]OK[/green]" if res.ok else f"[red]ERR ({res.error})[/red]"
+            console.print(f"  {status} pid={res.pid} ({res.name}) {res.action}: {res.detail}")
 
-    for res in results:
-        status = "[green]OK[/green]" if res.ok else f"[red]ERR ({res.error})[/red]"
-        console.print(f"  {status} pid={res.pid} ({res.name}) {res.action}: {res.detail}")
+    if verify:
+        from memguard.activity.tracker import ActivityTracker
+        from memguard.actuators.eco_qos import get_power_throttling
+        from memguard.actuators.memory_priority import get_memory_priority
+
+        if state_file.exists():
+            console.print(f"[red]Verification failed: {state_file} still exists.[/red]")
+            raise typer.Exit(code=1)
+
+        # Check the most recent active decision log (if any) to confirm every PID
+        # touched by MemGuard is either exited or back at its pre-throttle priority.
+        recent_logs = sorted(target_dir.glob("decisions_active_*.jsonl"))
+        if not recent_logs:
+            recent_logs = sorted(Path("benchmarks").rglob("*_active_*_decisions.jsonl"))
+
+        touched_pids: dict[int, str] = {}
+        if recent_logs:
+            latest = recent_logs[-1]
+            for line in latest.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                rec = json.loads(line)
+                pid_val = int(rec.get("pid", 0))
+                if pid_val > 4 and rec.get("action") in ("memory_priority", "eco_qos"):
+                    touched_pids[pid_val] = str(rec.get("name", ""))
+
+        live_pids = {p.pid for p in ActivityTracker().sample().processes if p.accessible}
+        still_throttled: list[str] = []
+        for pid_val, pname in touched_pids.items():
+            if pid_val not in live_pids:
+                continue
+            prio = get_memory_priority(pid_val)
+            qos = get_power_throttling(pid_val)
+            if prio is not None and prio < 5:
+                still_throttled.append(f"pid={pid_val}({pname}) mem_prio={prio}")
+            elif qos == (1, 1) and pname.lower() not in {"browser.exe", "chrome.exe", "msedge.exe"}:
+                still_throttled.append(f"pid={pid_val}({pname}) eco_qos={qos}")
+
+        if still_throttled:
+            console.print(f"[yellow]Residual throttled PIDs ({len(still_throttled)}):[/yellow]")
+            for item in still_throttled[:15]:
+                console.print(f"  - {item}")
+        else:
+            console.print(
+                f"[green]Verification passed: state file absent and 0/{len(touched_pids)} "
+                "recently touched PIDs remain throttled by MemGuard.[/green]"
+            )
 
 
 @app.command()

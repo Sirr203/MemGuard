@@ -1,0 +1,12 @@
+{
+  "tier": "system_managed",
+  "description": "Baseline collected after switching Windows pagefile to System Managed and rebooting.",
+  "system_config": {
+    "os": "Microsoft Windows 11 Home Single Language 10.0.26300",
+    "hardware": "Acer Swift SF314-42 (AMD Ryzen 5 4500U, 2x4 GiB LPDDR4X-3200)",
+    "total_usable_ram_mb": 7549.3,
+    "automatic_managed_pagefile": true,
+    "initial_pagefile_mb": 4096,
+    "initial_commit_limit_mb": 11645.3
+  }
+}

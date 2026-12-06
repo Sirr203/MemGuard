@@ -17,6 +17,7 @@ dist/
 htmlcov/
 
 # Runtime logs, active state, and machine-local Native Messaging artifacts
+# (May contain process names, local C:\Users\... paths, or host metadata)
 logs/
 *.jsonl
 *.log
@@ -25,9 +26,12 @@ active_state.json
 scripts/memguard_native_host.bat
 extension/com.memguard.bridge.json
 
-# Keep benchmark baseline/result CSVs and PNGs tracked, ignore scratch files
-benchmarks/**/scratch/
-benchmarks/**/tmp_*
+# Raw local benchmark runs (contain real host process names; use samples/ for repo)
+benchmarks/*
+!benchmarks/README.md
+
+# Tracked sanitized sample logs under samples/ explicitly allowed
+!samples/*.jsonl
 
 # IDE & OS
 .vscode/

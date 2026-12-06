@@ -1,0 +1,86 @@
+{
+  "scenario": "B",
+  "samples": 180,
+  "duration_sec": 180,
+  "pdh_available_samples": 180,
+  "pressure_score": {
+    "median": 57.0,
+    "p95": 80.73,
+    "max": 89.62
+  },
+  "available_mb": {
+    "min": 616.98,
+    "median": 857.84,
+    "max": 1470.97
+  },
+  "commit_pct": {
+    "median": 89.91,
+    "max": 93.16
+  },
+  "pages_input_sec": {
+    "median": 124.69,
+    "p95": 4000.28,
+    "max": 18782.2
+  },
+  "pagefile_pct": {
+    "median": 13.96,
+    "max": 18.18
+  },
+  "ui_latency_ms": {
+    "median": 6.11,
+    "p95": 21.44,
+    "max": 38.12,
+    "sched_delay_p95": 21.44,
+    "msg_roundtrip_p95": 0.2
+  },
+  "stutter_events": 0,
+  "self_overhead": {
+    "rss_mb_median": 29.75,
+    "rss_mb_max": 48.21,
+    "cpu_pct_mean": 0.468,
+    "cpu_pct_max": 5.817
+  },
+  "top_processes_peak": [
+    {
+      "name": "chromium_alt",
+      "median_ws_mb": 176.47,
+      "peak_ws_mb": 1958.71
+    },
+    {
+      "name": "Memory Compression",
+      "median_ws_mb": 477.39,
+      "peak_ws_mb": 1125.01
+    },
+    {
+      "name": "chromium_renderer",
+      "median_ws_mb": 164.33,
+      "peak_ws_mb": 332.64
+    },
+    {
+      "name": "ide_editor",
+      "median_ws_mb": 139.93,
+      "peak_ws_mb": 173.07
+    },
+    {
+      "name": "workspace_tool",
+      "median_ws_mb": 132.84,
+      "peak_ws_mb": 133.26
+    },
+    {
+      "name": "shell_host",
+      "median_ws_mb": 126.9,
+      "peak_ws_mb": 127.21
+    }
+  ],
+  "controller_mode": "active",
+  "browser_discard_enabled": true,
+  "policy_actions": {
+    "level_change": 4,
+    "memory_priority": 38,
+    "eco_qos": 3,
+    "browser_discard_tab": 12,
+    "browser_tab_discarded": 11,
+    "restore_memory_priority": 28,
+    "restore_eco_qos": 3
+  }
+}

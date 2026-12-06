@@ -23,6 +23,10 @@ from memguard.bench.compare import (
     load_summary,
 )
 from memguard.bench.harness import BenchmarkHarness, summarize_csv
+from memguard.bench.report import (
+    generate_multi_config_html_report,
+    generate_single_csv_html_report,
+)
 from memguard.bench.scenarios import get_scenario
 from memguard.config.loader import load_config
 from memguard.monitor.memory import read_system_memory, read_top_processes
@@ -561,27 +565,68 @@ def browser_status(
 @app.command()
 def report(
     csv_path: Annotated[
-        Path | None, typer.Option("--csv", help="Benchmark CSV file to summarize and plot.")
+        Path | None, typer.Option("--csv", help="Single benchmark CSV file to summarize and plot.")
+    ] = None,
+    bench_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--bench-dir",
+            help="Multi-config benchmark folder (c1_baseline_off / c2 / c3).",
+        ),
     ] = None,
     output_dir: Annotated[
-        Path | None, typer.Option("--out", "-o", help="Directory for generated charts.")
+        Path | None, typer.Option("--out", "-o", help="Directory for generated charts/report.")
     ] = None,
+    html_out: Annotated[
+        Path | None, typer.Option("--html", help="Explicit output path for the HTML report.")
+    ] = None,
+    baseline_fixed: Annotated[
+        Path | None,
+        typer.Option("--baseline-fixed", help="Optional fixed-pagefile tier directory."),
+    ] = Path("benchmarks/baseline/fixed_pagefile"),
+    baseline_managed: Annotated[
+        Path | None,
+        typer.Option("--baseline-managed", help="Optional system-managed tier directory."),
+    ] = Path("benchmarks/baseline/system_managed"),
 ) -> None:
-    """Summarize a benchmark CSV and render charts (full HTML report in Phase 5)."""
+    """Generate a single-file HTML portfolio report and PNG charts from benchmark outputs."""
+    target_bench = bench_dir
+    if target_bench is None and csv_path is None:
+        default_phase3 = Path("benchmarks/phase3_final")
+        if (default_phase3 / "c1_baseline_off").exists():
+            target_bench = default_phase3
+
+    if target_bench is not None:
+        out_html = html_out or ((output_dir or target_bench) / "memguard_report.html")
+        fixed = baseline_fixed if (baseline_fixed and baseline_fixed.exists()) else None
+        managed = baseline_managed if (baseline_managed and baseline_managed.exists()) else None
+        report_path = generate_multi_config_html_report(
+            target_bench,
+            out_html,
+            baseline_fixed_dir=fixed,
+            baseline_managed_dir=managed,
+        )
+        console.print(f"[green]HTML portfolio report generated:[/green] {report_path}")
+        return
+
     target_csv = csv_path
     if target_csv is None:
         candidates = sorted(Path("benchmarks/baseline").rglob("*.csv"))
         if not candidates:
-            console.print("[red]No CSV files found under benchmarks/baseline.[/red]")
+            candidates = sorted(Path("samples").rglob("*.csv"))
+        if not candidates:
+            console.print("[red]No CSV files found under benchmarks/ or samples/.[/red]")
             raise typer.Exit(code=1)
         target_csv = candidates[-1]
 
     summary = summarize_csv(target_csv)
     charts = generate_benchmark_charts(target_csv, output_dir=output_dir)
+    out_html = html_out or ((output_dir or target_csv.parent) / f"{target_csv.stem}_report.html")
+    report_path = generate_single_csv_html_report(target_csv, summary, charts, out_html)
     _print_summary_table(summary)
     for cp in charts:
         console.print(f"[green]Chart generated:[/green] {cp}")
-    console.print("[dim]Note: One-page HTML portfolio report will be added in Phase 5.[/dim]")
+    console.print(f"[green]HTML report generated:[/green] {report_path}")
 
 
 def _print_summary_table(summary: dict[str, object]) -> None:

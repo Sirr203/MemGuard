@@ -228,6 +228,19 @@ class RulePolicyEngine:
                     )
 
         if level == PressureLevel.NORMAL:
+            events.extend(
+                self._maybe_discard_tabs(
+                    level=level,
+                    pressure_score=pressure_score,
+                    frame=frame,
+                    ledger=ledger,
+                    commit_pct=commit_pct,
+                    tabs=tabs,
+                    browser_bridge=browser_bridge,
+                    now_epoch_ms=now_epoch_ms,
+                    enable_browser_discard=enable_browser_discard,
+                )
+            )
             return events
 
         # 2. Escalation path: sort eligible background processes by Working Set descending.
@@ -358,59 +371,92 @@ class RulePolicyEngine:
                     )
                 )
 
-        # Step 4: Ask connected browser extension(s) to discard eligible idle tabs.
-        # Triggers at HIGH+ pressure OR at ELEVATED when commit exceeds discard_min_commit_pct.
-        browser_cfg = self._config.browser
-        discard_pressure_met = level >= PressureLevel.HIGH or (
-            level >= PressureLevel.ELEVATED and commit_pct >= browser_cfg.discard_min_commit_pct
+        events.extend(
+            self._maybe_discard_tabs(
+                level=level,
+                pressure_score=pressure_score,
+                frame=frame,
+                ledger=ledger,
+                commit_pct=commit_pct,
+                tabs=tabs,
+                browser_bridge=browser_bridge,
+                now_epoch_ms=now_epoch_ms,
+                enable_browser_discard=enable_browser_discard,
+            )
         )
-        if (
+        return events
+
+    def _maybe_discard_tabs(
+        self,
+        *,
+        level: PressureLevel,
+        pressure_score: float,
+        frame: ActivityFrame,
+        ledger: ActionLedger,
+        commit_pct: float,
+        tabs: list[TabInfo] | None,
+        browser_bridge: BrowserBridgeProtocol | None,
+        now_epoch_ms: float | None,
+        enable_browser_discard: bool,
+    ) -> list[PolicyEvent]:
+        """Step 4: Request browser tab discard on HIGH+ pressure or sustained high commit."""
+        browser_cfg = self._config.browser
+        # Tab discarding directly relieves commit exhaustion, so allow it even at NORMAL
+        # paging pressure whenever commit stays above discard_min_commit_pct.
+        discard_pressure_met = (
+            level >= PressureLevel.HIGH or commit_pct >= browser_cfg.discard_min_commit_pct
+        )
+        if not (
             enable_browser_discard
             and browser_cfg.enable_tab_discard
             and discard_pressure_met
             and tabs
             and (frame.timestamp_mono - self._last_discard_mono) >= browser_cfg.discard_cooldown_sec
         ):
-            epoch_ms = (time.time() * 1000.0) if now_epoch_ms is None else now_epoch_ms
-            selected = select_discard_candidates(tabs, browser_cfg, now_ms=epoch_ms)
-            if selected:
-                self._last_discard_mono = frame.timestamp_mono
-                by_client: dict[str, list[TabInfo]] = {}
-                for tab in selected:
-                    by_client.setdefault(tab.client_id, []).append(tab)
+            return []
 
-                min_idle_ms = int(browser_cfg.tab_idle_sec * 1000)
-                for client_id, client_tabs in by_client.items():
-                    tab_ids = [t.tab_id for t in client_tabs]
-                    req_id: str | None = None
-                    if not ledger.dry_run and browser_bridge is not None:
-                        req_id = browser_bridge.request_discard(
-                            client_id, tab_ids, min_idle_ms=min_idle_ms
-                        )
-                    for tab in client_tabs:
-                        idle_s = tab.idle_seconds(epoch_ms)
-                        detail = (
-                            f"would_discard tab={tab.tab_id} host={tab.host or tab.scheme}"
-                            if ledger.dry_run
-                            else f"discard_requested tab={tab.tab_id} req={req_id}"
-                        )
-                        events.append(
-                            PolicyEvent(
-                                timestamp_mono=frame.timestamp_mono,
-                                level=level.name,
-                                pressure_score=pressure_score,
-                                action="browser_discard_tab",
-                                pid=tab.tab_id,
-                                name=tab.browser,
-                                detail=detail,
-                                reason=f"idle={idle_s:.0f}s host={tab.host or tab.scheme}",
-                                dry_run=ledger.dry_run,
-                                ok=ledger.dry_run or (req_id is not None),
-                                working_set_mb=0.0,
-                                idle_seconds=round(idle_s, 1),
-                            )
-                        )
+        epoch_ms = (time.time() * 1000.0) if now_epoch_ms is None else now_epoch_ms
+        selected = select_discard_candidates(tabs, browser_cfg, now_ms=epoch_ms)
+        if not selected:
+            return []
 
+        self._last_discard_mono = frame.timestamp_mono
+        by_client: dict[str, list[TabInfo]] = {}
+        for tab in selected:
+            by_client.setdefault(tab.client_id, []).append(tab)
+
+        events: list[PolicyEvent] = []
+        min_idle_ms = int(browser_cfg.tab_idle_sec * 1000)
+        for client_id, client_tabs in by_client.items():
+            tab_ids = [t.tab_id for t in client_tabs]
+            req_id: str | None = None
+            if not ledger.dry_run and browser_bridge is not None:
+                req_id = browser_bridge.request_discard(
+                    client_id, tab_ids, min_idle_ms=min_idle_ms
+                )
+            for tab in client_tabs:
+                idle_s = tab.idle_seconds(epoch_ms)
+                detail = (
+                    f"would_discard tab={tab.tab_id} host={tab.host or tab.scheme}"
+                    if ledger.dry_run
+                    else f"discard_requested tab={tab.tab_id} req={req_id}"
+                )
+                events.append(
+                    PolicyEvent(
+                        timestamp_mono=frame.timestamp_mono,
+                        level=level.name,
+                        pressure_score=pressure_score,
+                        action="browser_discard_tab",
+                        pid=tab.tab_id,
+                        name=tab.browser,
+                        detail=detail,
+                        reason=f"idle={idle_s:.0f}s host={tab.host or tab.scheme}",
+                        dry_run=ledger.dry_run,
+                        ok=ledger.dry_run or (req_id is not None),
+                        working_set_mb=0.0,
+                        idle_seconds=round(idle_s, 1),
+                    )
+                )
         return events
 
     @staticmethod

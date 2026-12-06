@@ -246,3 +246,54 @@ def test_register_native_host_script_builders(tmp_path: Path) -> None:
     cmds = mod.build_reg_commands(tmp_path / "m.json", ["chrome", "coccoc"])
     assert any("Google\\Chrome\\NativeMessagingHosts" in " ".join(c) for c in cmds)
     assert any("CocCoc\\Browser\\NativeMessagingHosts" in " ".join(c) for c in cmds)
+
+
+def test_policy_step4_triggers_at_normal_when_commit_exceeds_85() -> None:
+    now_ms = 1_000_000.0
+    cfg = MemGuardConfig(
+        policy=PolicyConfig(enter_dwell_sec=0.0, exit_dwell_sec=0.0),
+        browser=BrowserConfig(
+            enable_tab_discard=True,
+            tab_idle_sec=120.0,
+            discard_cooldown_sec=20.0,
+            discard_min_commit_pct=85.0,
+        ),
+    )
+    bridge = _FakeBridge()
+    ledger = ActionLedger(dry_run=False)
+    engine = RulePolicyEngine(cfg, self_pid=9999)
+    frame = ActivityFrame(
+        timestamp_mono=10.0,
+        foreground_pid=100,
+        user_idle_sec=0.0,
+        audio_pids=frozenset(),
+        processes=[],
+    )
+    tabs = [_tab(77, idle_s=240.0, now_ms=now_ms, host="docs.python.org")]
+
+    ev_below = engine.step(
+        pressure_score=43.0,
+        frame=frame,
+        ledger=ledger,
+        commit_pct=84.0,
+        tabs=tabs,
+        browser_bridge=bridge,
+        now_epoch_ms=now_ms,
+    )
+    assert not any(e.action == "browser_discard_tab" for e in ev_below)
+    assert bridge.requests == []
+
+    ev_above = engine.step(
+        pressure_score=43.0,
+        frame=frame,
+        ledger=ledger,
+        commit_pct=92.5,
+        tabs=tabs,
+        browser_bridge=bridge,
+        now_epoch_ms=now_ms,
+    )
+    discard_events = [e for e in ev_above if e.action == "browser_discard_tab"]
+    assert len(discard_events) == 1
+    assert discard_events[0].level == "NORMAL"
+    assert discard_events[0].pid == 77
+    assert bridge.requests == [("c1", [77], 120000)]

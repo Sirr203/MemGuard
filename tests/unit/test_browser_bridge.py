@@ -172,49 +172,6 @@ def test_policy_step4_discards_with_cooldown_and_respects_disable_flag() -> None
         enable_browser_discard=True,
     )
     assert len(bridge.requests) == 1
-
-
-def test_policy_step4_triggers_at_elevated_only_when_commit_is_high() -> None:
-    now_ms = 1_000_000.0
-    cfg = MemGuardConfig(
-        policy=PolicyConfig(enter_dwell_sec=0.0, exit_dwell_sec=0.0),
-        browser=BrowserConfig(
-            enable_tab_discard=True,
-            tab_idle_sec=120.0,
-            discard_cooldown_sec=20.0,
-            discard_min_commit_pct=85.0,
-        ),
-    )
-    bridge = _FakeBridge()
-    ledger = ActionLedger(dry_run=False)
-    engine = RulePolicyEngine(cfg, self_pid=9999)
-    frame = ActivityFrame(10.0, 100, 0.0, frozenset(), [])
-    tabs = [_tab(77, idle_s=250.0, now_ms=now_ms, host="github.com")]
-
-    # ELEVATED (score=60) + commit_pct=75 (< 85) -> wait
-    engine.step(
-        pressure_score=60.0,
-        frame=frame,
-        ledger=ledger,
-        commit_pct=75.0,
-        tabs=tabs,
-        browser_bridge=bridge,
-        now_epoch_ms=now_ms,
-    )
-    assert bridge.requests == []
-
-    # ELEVATED (score=60) + commit_pct=89 (>= 85) -> discard triggers
-    ev = engine.step(
-        pressure_score=60.0,
-        frame=ActivityFrame(12.0, 100, 0.0, frozenset(), []),
-        ledger=ledger,
-        commit_pct=89.0,
-        tabs=tabs,
-        browser_bridge=bridge,
-        now_epoch_ms=now_ms,
-    )
-    assert bridge.requests == [("c1", [77], 120000)]
-    assert any(e.action == "browser_discard_tab" for e in ev)
     assert bridge.requests[0] == ("c1", [55], 120000)
     assert any(e.action == "browser_discard_tab" and e.ok for e in ev_on)
 

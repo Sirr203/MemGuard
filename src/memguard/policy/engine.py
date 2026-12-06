@@ -359,7 +359,7 @@ class RulePolicyEngine:
                 )
 
         # Step 4: Ask connected browser extension(s) to discard eligible idle tabs.
-        # Triggers at HIGH+ pressure OR at ELEVATED when commit charge exceeds discard_min_commit_pct.
+        # Triggers at HIGH+ pressure OR at ELEVATED when commit exceeds discard_min_commit_pct.
         browser_cfg = self._config.browser
         discard_pressure_met = level >= PressureLevel.HIGH or (
             level >= PressureLevel.ELEVATED and commit_pct >= browser_cfg.discard_min_commit_pct

@@ -175,6 +175,7 @@ class BrowserConfig(BaseModel):
     tab_idle_sec: float = Field(default=120.0, ge=10.0)
     max_discards_per_tick: int = Field(default=2, ge=1, le=20)
     discard_cooldown_sec: float = Field(default=20.0, ge=1.0)
+    discard_min_commit_pct: float = Field(default=85.0, ge=0.0, le=100.0)
     protected_url_schemes: list[str] = Field(
         default_factory=lambda: [
             "chrome",

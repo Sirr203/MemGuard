@@ -135,6 +135,8 @@ enable_tab_discard = true
 tab_idle_sec = 120.0
 max_discards_per_tick = 2
 discard_cooldown_sec = 20.0
+# Allow discarding at ELEVATED pressure when virtual commit exceeds this %
+discard_min_commit_pct = 85.0
 protected_url_schemes = [
     "chrome",
     "edge",

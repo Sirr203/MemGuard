@@ -134,6 +134,7 @@ def run_manager(
                     pressure_score=pressure_bd.ewma_score,
                     frame=frame,
                     ledger=ledger,
+                    commit_pct=mem.commit_pct,
                     tabs=live_tabs,
                     browser_bridge=bridge,
                     enable_browser_discard=enable_browser_discard,

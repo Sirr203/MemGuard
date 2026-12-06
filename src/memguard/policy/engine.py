@@ -154,6 +154,7 @@ class RulePolicyEngine:
         pressure_score: float,
         frame: ActivityFrame,
         ledger: ActionLedger,
+        commit_pct: float = 0.0,
         tabs: list[TabInfo] | None = None,
         browser_bridge: BrowserBridgeProtocol | None = None,
         now_epoch_ms: float | None = None,
@@ -357,12 +358,16 @@ class RulePolicyEngine:
                     )
                 )
 
-        # Step 4: Ask connected browser extension(s) to discard eligible idle tabs (HIGH+)
+        # Step 4: Ask connected browser extension(s) to discard eligible idle tabs.
+        # Triggers at HIGH+ pressure OR at ELEVATED when commit charge exceeds discard_min_commit_pct.
         browser_cfg = self._config.browser
+        discard_pressure_met = level >= PressureLevel.HIGH or (
+            level >= PressureLevel.ELEVATED and commit_pct >= browser_cfg.discard_min_commit_pct
+        )
         if (
             enable_browser_discard
             and browser_cfg.enable_tab_discard
-            and level >= PressureLevel.HIGH
+            and discard_pressure_met
             and tabs
             and (frame.timestamp_mono - self._last_discard_mono) >= browser_cfg.discard_cooldown_sec
         ):

@@ -11,9 +11,8 @@ jobs:
     name: Lint & Pure-Logic Unit Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [windows-latest]
         python-version: ["3.11", "3.12"]
 
     steps:

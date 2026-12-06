@@ -111,8 +111,8 @@ def load_phase3_groups(bench_dir: Path) -> list[ConfigGroupData]:
 
     candidates = [
         ("c1_baseline_off", "1. No MemGuard (System Pagefile)"),
-        ("c2_phase2_only", "2. MemGuard Phase 2 (Priority + EcoQoS)"),
-        ("c3_phase3_discard", "3. MemGuard Phase 2 + Tab Discard"),
+        ("c2_phase2_only", "2. Phase 2 Only [Experimental]"),
+        ("c3_phase3_discard", "3. Phase 2 + Tab Discard"),
     ]
     groups: list[ConfigGroupData] = []
     for key, label in candidates:
@@ -512,14 +512,15 @@ def _render_html_document(
       <div class="card"><h3>Final 30s Commit Charge</h3><p class="big">{end_commit_str}</p>
       <p>Baseline: {base_end_commit} ({_verdict("Commit % Final 30s Mean")})</p></div>
       <div class="card"><h3>Browser Tab Discard</h3><p class="big">{discarded_str}</p>
-      <p>Baseline/Built-in: {base_discarded_str} discarded in same window</p></div>
+      <p>Baseline (180s window): {base_discarded_str} discarded
+      (not apples-to-apples with Chrome Memory Saver)</p></div>
       <div class="card"><h3>MemGuard Overhead</h3>
       <p class="big">{cpu_str} CPU / {rss_str} RSS</p>
-      <p>Measured across all active runs; restore-all verified clean.</p></div>
+      <p>Measured across active runs; restore-all verified clean.</p></div>
     </div>
 
     <h2>1. Commit Charge Trajectory Over Time</h2>
-    <p>Each line shows the multi-run mean and shaded min-to-max spread.
+    <p>Each line shows the mean and shaded min-to-max spread across 3 runs.
     Phase 3 tab discarding relieves committed memory after idle tabs pass the cooldown
     and idle threshold while Commit Charge stays at or above the discard gate.</p>
     <img src="{traj_uri}" alt="Commit Trajectory"/>
@@ -536,15 +537,20 @@ def _render_html_document(
     <div class="callout warn">
       <h3>Methodological Honesty &amp; Limitations</h3>
       <ul>
-        <li><strong>Non-Overlapping Spread Rule:</strong> Improvements are only claimed
-        when min..max spreads across repeated runs do not overlap. Overlapping metrics
-        are labeled <em>inconclusive (spread overlaps)</em>.</li>
+        <li><strong>Commit vs Smoothness:</strong> These runs prove Committed RAM reduction via
+        tab discard, <em>not</em> smoother UI responsiveness &mdash; paging rate, UI latency,
+        and stutters overlapped baseline (<em>inconclusive</em>).</li>
+        <li><strong>Repeated-Run Spread (n = 3):</strong> Non-overlapping min..max intervals show
+        consistent separation across 3 interleaved rounds, not formal statistical significance.</li>
+        <li><strong>Phase 2 [Experimental] No Proven Gain:</strong> Win32 Priority + EcoQoS did not
+        free virtual commit and showed higher peak paging/UI latency averages while still
+        overlapping baseline; treat Phase 2 throttling as experimental.</li>
+        <li><strong>Unmeasured Reload Cost &amp; Memory Saver Caveat:</strong> Scenario B kept
+        15 tabs idle and did not measure reload latency/state loss when revisiting discarded tabs.
+        A 180s window is also shorter than Chrome Memory Saver's default idle threshold.</li>
         <li><strong>Fixed-Pagefile Survivorship Bias:</strong> Under a fixed pagefile cap,
-        workloads saturate 100% Virtual Commit and crash apps/tabs before long disk-thrash
-        stutters accumulate. System-managed pagefile stops crashes and reveals real paging.</li>
-        <li><strong>Priority Throttling vs Commit:</strong> Process Memory Priority + EcoQoS
-        constrain background CPU and reclaim hints, whereas freeing committed browser
-        virtual memory requires discarding inactive renderers via the MV3 bridge.</li>
+        workloads saturated 100% Virtual Commit and crashed apps/tabs before long disk-thrash
+        stutters accumulated. System-managed pagefile stops crashes and reveals real paging.</li>
       </ul>
     </div>
     """

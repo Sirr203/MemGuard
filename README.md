@@ -2,7 +2,7 @@
 
 Adaptive, reversible Windows memory-pressure manager built for **8 GB RAM laptops** running Chromium browsers, IDEs, and messaging workloads.
 
-[![CI](.github/workflows/ci.yml)](#-testing) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/TEN_BAN/TEN_REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/Sirr203/MemGuard/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **Empirical Reality Check:** Switching Windows virtual memory from a small **fixed pagefile** to **System Managed** eliminated OOM crashes (`CommitLimit` grew dynamically from `11,227 MB` to `16,803 MB`). In our controlled 180s idle-tab benchmark, adding MemGuard's MV3 tab-discard extension cut committed browser memory by **981 MB (`[921..1,014] MB`)** and lowered end-of-run virtual commit from **92.09% (`[91.21..92.56]%`)** to **85.58% (`[84.98..86.08]%`)**. **However, this only proves Commit reduction — paging rate, UI latency, and stutter counts stayed within run-to-run variance (`inconclusive`), so improved perceived smoothness is not yet proven.**
 
